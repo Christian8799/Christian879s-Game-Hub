@@ -1,0 +1,12 @@
+{
+  "name": "gamehub",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "build:jvm": "bash dev/build-jvm.sh"
+  },
+  "devDependencies": {
+    "ws": "^8.18.0"
+  }
+}
