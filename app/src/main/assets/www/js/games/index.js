@@ -1,11 +1,11 @@
 import tictactoe from './tictactoe/index.js';
+import kaesekaestchen from './kaesekaestchen/index.js';
 
 /** Fertige Spiele. Neue Spiele hier eintragen - Lobby, Konfiguration und Bots funktionieren automatisch. */
-export const GAMES = [tictactoe];
+export const GAMES = [tictactoe, kaesekaestchen];
 
 /** Geplant, aber noch nicht gebaut (werden in der Lobby ausgegraut angezeigt). */
 export const SOON = [
-  { id: 'kaesekaestchen', name: 'Käsekästchen', icon: '▦' },
   { id: 'muehle', name: 'Mühle', icon: '◎' },
   { id: 'schiffe', name: 'Schiffe versenken', icon: '⚓' },
   { id: 'schach', name: 'Schach', icon: '♞' },

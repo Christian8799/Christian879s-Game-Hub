@@ -1,0 +1,972 @@
+diff --git a/README.md b/README.md
+index fc30565..c10ecf6 100644
+--- a/README.md
++++ b/README.md
+@@ -9,7 +9,8 @@ Gegen andere Menschen oder gegen Bots, mit vielen Einstellungsmöglichkeiten fü
+ | Spiel | Status |
+ | --- | --- |
+ | Tic Tac Toe (Feldgröße 3–12, bis 4 Spieler, Schwerkraft, Misère, begrenzte Steine, Zugzeit, Bots in 3 Stufen) | fertig |
+-| Käsekästchen, Mühle, Schiffe versenken, Schach, Imposter, Stadt Land Fluss | folgen in den nächsten Etappen |
++| Käsekästchen (Feld 2–10 × 2–10, bis 4 Spieler, Extrazug an/aus, vorgegebene Striche, Zugzeit, Bots in 3 Stufen) | fertig |
++| Mühle, Schiffe versenken, Schach, Imposter, Stadt Land Fluss | folgen in den nächsten Etappen |
+ 
+ Fertig sind außerdem: Server + App, Lobbys mit Code und Lobbyliste, Mensch/Bot-Mischung, Zuschauer,
+ automatisches Wiederverbinden, Revanche, Siegzähler.
+diff --git a/app/src/main/assets/www/css/app.css b/app/src/main/assets/www/css/app.css
+index 4243ee6..1f2bb4b 100644
+--- a/app/src/main/assets/www/css/app.css
++++ b/app/src/main/assets/www/css/app.css
+@@ -297,6 +297,29 @@ input[type='range']:disabled { opacity: 0.55; }
+ .chip.s0 .mark { --c: var(--p0); } .chip.s1 .mark { --c: var(--p1); }
+ .chip.s2 .mark { --c: var(--p2); } .chip.s3 .mark { --c: var(--p3); }
+ 
++/* Käsekästchen */
++.chip-score { min-width: 1.6em; padding: 0 7px; font-weight: 700; text-align: center; color: #fff; background: var(--c); border-radius: 999px; }
++.chip.s2 .chip-score { color: var(--ink); }
++.dab-board {
++  display: block; width: min(100%, 560px, max(260px, calc(100vh - 300px))); height: auto; margin: 0 auto;
++  background: var(--card); border: 3px solid var(--ink); border-radius: 18px; box-shadow: var(--shadow); touch-action: manipulation;
++}
++.dab-box rect { fill: transparent; }
++.dab-box.owned rect { fill: var(--c); fill-opacity: 0.24; }
++.dab-box.fresh rect { animation: dabfresh 0.6s ease-out; }
++.dab-mark path, .dab-mark circle, .dab-mark rect { fill: none; stroke: var(--c); stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; }
++.dab-line { stroke: #d9d0b2; stroke-width: 7; stroke-linecap: round; pointer-events: none; transition: stroke 0.12s; }
++.dab-hit { stroke: transparent; stroke-width: 58; stroke-linecap: butt; pointer-events: none; }
++.dab-edge:focus { outline: none; }
++.dab-edge.open .dab-hit { pointer-events: stroke; cursor: pointer; }
++.dab-edge.open:hover .dab-line, .dab-edge.open:focus .dab-line { stroke: var(--ink-soft); stroke-width: 12; }
++.dab-edge.drawn .dab-line { stroke: var(--c); stroke-width: 13; }
++.dab-edge.pre .dab-line { stroke: var(--ink); stroke-width: 13; }
++.dab-edge.last .dab-line { animation: dabpop 0.3s ease-out; }
++.dab-dot { fill: var(--ink); pointer-events: none; }
++@keyframes dabpop { from { stroke-width: 26; } }
++@keyframes dabfresh { from { fill-opacity: 0.8; } }
++
+ @keyframes pop { from { transform: scale(0.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+ @keyframes fadeout { to { opacity: 0.25; } }
+ @keyframes winpulse { 50% { transform: scale(1.06); } }
+diff --git a/app/src/main/assets/www/js/games/index.js b/app/src/main/assets/www/js/games/index.js
+index d7191e9..90dbe53 100644
+--- a/app/src/main/assets/www/js/games/index.js
++++ b/app/src/main/assets/www/js/games/index.js
+@@ -1,11 +1,11 @@
+ import tictactoe from './tictactoe/index.js';
++import kaesekaestchen from './kaesekaestchen/index.js';
+ 
+ /** Fertige Spiele. Neue Spiele hier eintragen - Lobby, Konfiguration und Bots funktionieren automatisch. */
+-export const GAMES = [tictactoe];
++export const GAMES = [tictactoe, kaesekaestchen];
+ 
+ /** Geplant, aber noch nicht gebaut (werden in der Lobby ausgegraut angezeigt). */
+ export const SOON = [
+-  { id: 'kaesekaestchen', name: 'Käsekästchen', icon: '▦' },
+   { id: 'muehle', name: 'Mühle', icon: '◎' },
+   { id: 'schiffe', name: 'Schiffe versenken', icon: '⚓' },
+   { id: 'schach', name: 'Schach', icon: '♞' },
+diff --git a/app/src/main/assets/www/js/games/kaesekaestchen/bot.js b/app/src/main/assets/www/js/games/kaesekaestchen/bot.js
+new file mode 100644
+index 0000000..d4af57f
+--- /dev/null
++++ b/app/src/main/assets/www/js/games/kaesekaestchen/bot.js
+@@ -0,0 +1,128 @@
++import { legalMoves, cloneState, applyMove, lineBoxes } from './rules.js';
++
++const pick = (arr, rng) => arr[Math.floor(rng() * arr.length)];
++const TIMEOUT = Symbol('timeout');
++
++/** Schließt dieser Strich ein Kästchen (das schon drei Seiten hat)? */
++const completes = (s, m) => lineBoxes(s, m).some((b) => s.sides[b] === 3);
++/** Gibt dieser Strich dem Gegner ein Kästchen mit drei Seiten? */
++const givesBox = (s, m) => lineBoxes(s, m).some((b) => s.sides[b] === 2);
++
++/** Wie viele Kästchen der Nächste nach diesem Zug gierig einsammeln könnte. */
++function giveaway(s, p, m) {
++  const t = cloneState(s);
++  applyMove(t, p, m);
++  const q = (p + 1) % t.n;
++  let n = 0;
++  while (!t.over) {
++    const c = legalMoves(t).find((x) => completes(t, x));
++    if (c === undefined) break;
++    n += applyMove(t, q, c);
++  }
++  return n;
++}
++
++function easy(s, moves, rng) {
++  if (rng() < 0.35) {
++    const caps = moves.filter((m) => completes(s, m));
++    if (caps.length) return pick(caps, rng);
++  }
++  return pick(moves, rng);
++}
++
++/** Mittel: Kästchen nehmen, sonst keinen dritten Strich setzen, sonst das kleinste Opfer bringen. */
++function medium(s, p, moves, rng) {
++  const caps = moves.filter((m) => completes(s, m));
++  if (caps.length) return pick(caps, rng);
++  const safe = moves.filter((m) => !givesBox(s, m));
++  if (safe.length) return pick(safe, rng);
++  let best = Infinity;
++  let cand = [];
++  for (const m of moves) {
++    const g = giveaway(s, p, m);
++    if (g < best) { best = g; cand = [m]; } else if (g === best) cand.push(m);
++  }
++  return pick(cand, rng);
++}
++
++export const SOLVE_MAX = 18;
++
++/**
++ * Löst das Endspiel exakt (Minimax mit Zwischenspeicher über die Menge der gezogenen Linien).
++ * Gibt { value, moves } mit allen besten Zügen zurück, oder null (zu viele Linien / Zeit abgelaufen).
++ * value = Kästchen-Vorsprung des Spielers am Zug bei bestem Spiel beider Seiten (2 Spieler).
++ */
++export function solve(s, budgetMs = 300) {
++  const F = legalMoves(s);
++  const k = F.length;
++  if (k === 0 || k > SOLVE_MAX) return null;
++  const adj = F.map((i) => lineBoxes(s, i));
++  const rem = s.sides.map((x) => 4 - x);
++  const extra = s.extra;
++  const full = (1 << k) - 1;
++  const NONE = -32768;
++  const memo = new Int16Array(1 << k).fill(NONE);
++  const deadline = Date.now() + budgetMs;
++  let nodes = 0;
++
++  function f(mask) {
++    if (mask === full) return 0;
++    const m = memo[mask];
++    if (m !== NONE) return m;
++    if ((++nodes & 1023) === 0 && Date.now() > deadline) throw TIMEOUT;
++    let best = -32767;
++    for (let j = 0; j < k; j++) {
++      if (mask & (1 << j)) continue;
++      const v = step(mask, j);
++      if (v > best) best = v;
++    }
++    memo[mask] = best;
++    return best;
++  }
++
++  function step(mask, j) {
++    let gain = 0;
++    const bs = adj[j];
++    for (let x = 0; x < bs.length; x++) if (--rem[bs[x]] === 0) gain++;
++    const nxt = f(mask | (1 << j));
++    for (let x = 0; x < bs.length; x++) rem[bs[x]]++;
++    return extra && gain > 0 ? gain + nxt : gain - nxt;
++  }
++
++  try {
++    let best = -32767;
++    let moves = [];
++    for (let j = 0; j < k; j++) {
++      const v = step(0, j);
++      if (v > best) { best = v; moves = [F[j]]; } else if (v === best) moves.push(F[j]);
++    }
++    return { value: best, moves };
++  } catch (e) {
++    if (e === TIMEOUT) return null;
++    throw e;
++  }
++}
++
++function hard(s, p, moves, rng, budgetMs) {
++  if (s.n === 2) {
++    const r = solve(s, budgetMs);
++    if (r) return pick(r.moves, rng);
++  }
++  return medium(s, p, moves, rng);
++}
++
++/**
++ * Wählt einen Strich für den Bot. Stufen: leicht (meist zufällig), mittel (Kästchen nehmen, keine
++ * Geschenke machen), schwer (wie mittel, im Duell mit exakt gelöstem Endspiel).
++ */
++export function chooseMove(engine, id, diff = 'mittel', opts = {}) {
++  const rng = opts.rng || engine.rng || Math.random;
++  const s = engine.s;
++  const p = engine.seatIndex(id);
++  const moves = legalMoves(s);
++  let i;
++  if (diff === 'leicht') i = easy(s, moves, rng);
++  else if (diff === 'schwer') i = hard(s, p, moves, rng, opts.budgetMs ?? 300);
++  else i = medium(s, p, moves, rng);
++  return { t: 'line', i };
++}
+diff --git a/app/src/main/assets/www/js/games/kaesekaestchen/engine.js b/app/src/main/assets/www/js/games/kaesekaestchen/engine.js
+new file mode 100644
+index 0000000..ebbcd14
+--- /dev/null
++++ b/app/src/main/assets/www/js/games/kaesekaestchen/engine.js
+@@ -0,0 +1,81 @@
++import { newState, applyMove, legalMoves, FREE } from './rules.js';
++
++/**
++ * Spiel-Engine für Käsekästchen (läuft im Browser des Hosts). Dieselbe Schnittstelle wie bei jedem Spiel:
++ * awaiting(), act(id, aktion), view(id), result(), tick(jetzt).
++ * Aktion: { t: 'line', i: Linien-Nummer }
++ */
++export class DabEngine {
++  constructor(cfg, seats, rng = Math.random, clock = Date.now) {
++    this.cfg = cfg;
++    this.seats = seats;
++    this.rng = rng;
++    this.clock = clock;
++    this.s = newState(cfg, seats.length, rng);
++    this.s.turn = cfg.first === 'random' ? Math.floor(rng() * seats.length) : 0;
++    this.deadline = 0;
++    this.armTimer();
++  }
++
++  armTimer() {
++    this.deadline = this.cfg.timer > 0 && !this.s.over ? this.clock() + this.cfg.timer * 1000 : 0;
++  }
++
++  seatIndex(id) { return this.seats.findIndex((x) => x.id === id); }
++
++  awaiting() { return this.s.over ? [] : [this.seats[this.s.turn].id]; }
++
++  act(id, a) {
++    const s = this.s;
++    if (s.over) return { ok: false, error: 'Das Spiel ist beendet.' };
++    const p = this.seatIndex(id);
++    if (p < 0) return { ok: false, error: 'Du spielst nicht mit.' };
++    if (p !== s.turn) return { ok: false, error: 'Du bist nicht dran.' };
++    if (!a || a.t !== 'line') return { ok: false, error: 'Unbekannte Aktion.' };
++    const i = a.i;
++    if (!Number.isInteger(i) || i < 0 || i >= s.lines.length) return { ok: false, error: 'Ungültige Linie.' };
++    if (s.lines[i] !== FREE) return { ok: false, error: 'Diese Linie ist schon gezogen.' };
++    applyMove(s, p, i);
++    this.armTimer();
++    return { ok: true };
++  }
++
++  tick(now = this.clock()) {
++    const s = this.s;
++    if (s.over || !this.deadline || now < this.deadline) return false;
++    const moves = legalMoves(s);
++    applyMove(s, s.turn, moves[Math.floor(this.rng() * moves.length)]);
++    this.armTimer();
++    return true;
++  }
++
++  result() {
++    const s = this.s;
++    if (!s.over) return null;
++    if (s.draw) return { winners: [], draw: true };
++    return { winners: s.winners.map((i) => this.seats[i].id), draw: false };
++  }
++
++  view(id) {
++    const s = this.s;
++    return {
++      game: 'kaesekaestchen',
++      rows: s.rows,
++      cols: s.cols,
++      nH: s.nH,
++      extra: s.extra,
++      seats: this.seats.map((x) => ({ id: x.id, name: x.name, bot: !!x.bot, out: false })),
++      lines: s.lines.slice(),
++      boxes: s.boxes.slice(),
++      scores: s.scores.slice(),
++      turn: s.over ? -1 : s.turn,
++      you: this.seatIndex(id),
++      last: s.last,
++      lastBoxes: s.lastBoxes.slice(),
++      again: !s.over && s.extra && s.lastBoxes.length > 0 && s.lastPlayer === s.turn,
++      freeLeft: s.freeLeft,
++      timer: this.deadline && !s.over ? { left: Math.max(0, this.deadline - this.clock()), total: this.cfg.timer * 1000 } : null,
++      outcome: this.result(),
++    };
++  }
++}
+diff --git a/app/src/main/assets/www/js/games/kaesekaestchen/index.js b/app/src/main/assets/www/js/games/kaesekaestchen/index.js
+new file mode 100644
+index 0000000..5c9e261
+--- /dev/null
++++ b/app/src/main/assets/www/js/games/kaesekaestchen/index.js
+@@ -0,0 +1,28 @@
++import { DabEngine } from './engine.js';
++import { chooseMove } from './bot.js';
++import { mountView } from './view.js';
++import { defaultsOf, sanitizeBySchema } from '../schema.js';
++
++const SCHEMA = [
++  { key: 'cols', label: 'Kästchen nebeneinander', type: 'number', min: 2, max: 10, default: 5, group: 'Spielfeld' },
++  { key: 'rows', label: 'Kästchen untereinander', type: 'number', min: 2, max: 10, default: 5, group: 'Spielfeld' },
++  { key: 'prefill', label: 'Vorgegebene Striche', type: 'number', min: 0, max: 50, step: 10, default: 0, unit: ' %', zeroLabel: 'keine', group: 'Spielfeld', help: 'Zufällige Striche zu Beginn, die niemandem gehören' },
++  { key: 'players', label: 'Spieleranzahl', type: 'number', min: 2, max: 4, default: 2, group: 'Regeln', help: 'Freie Plätze füllt der Host mit Bots' },
++  { key: 'extraTurn', label: 'Wer ein Kästchen schließt, darf nochmal', type: 'bool', default: true, group: 'Regeln' },
++  { key: 'first', label: 'Wer beginnt?', type: 'select', default: 'random', group: 'Ablauf', options: [{ value: 'random', label: 'Zufällig' }, { value: 'lobby', label: 'Der erste Platz' }] },
++  { key: 'timer', label: 'Zugzeit', type: 'number', min: 0, max: 120, step: 5, default: 0, unit: ' s', zeroLabel: 'aus', group: 'Ablauf', help: 'Läuft die Zeit ab, wird ein zufälliger Strich gezogen' },
++];
++
++export default {
++  id: 'kaesekaestchen',
++  name: 'Käsekästchen',
++  icon: '▦',
++  tagline: 'Striche ziehen, Kästchen schließen, die meisten gewinnen',
++  schema: SCHEMA,
++  defaults: () => defaultsOf(SCHEMA),
++  sanitize: (input) => sanitizeBySchema(SCHEMA, input),
++  players: (cfg) => ({ min: cfg.players, max: cfg.players }),
++  createEngine: (cfg, seats, rng, clock) => new DabEngine(cfg, seats, rng, clock),
++  botAct: (engine, id, diff, opts) => chooseMove(engine, id, diff, opts),
++  mount: mountView,
++};
+diff --git a/app/src/main/assets/www/js/games/kaesekaestchen/rules.js b/app/src/main/assets/www/js/games/kaesekaestchen/rules.js
+new file mode 100644
+index 0000000..0b9536a
+--- /dev/null
++++ b/app/src/main/assets/www/js/games/kaesekaestchen/rules.js
+@@ -0,0 +1,133 @@
++// Käsekästchen: reine Spielregeln ohne Oberfläche.
++// Linien: erst alle waagerechten ((rows+1) x cols), dann alle senkrechten (rows x (cols+1)).
++// Wert einer Linie: -1 = frei, -2 = zu Beginn vorgegeben, sonst Index des Spielers, der sie gezogen hat.
++
++export const FREE = -1;
++export const PRE = -2;
++
++const adjCache = new Map();
++
++/** Für jede Linie die (ein oder zwei) angrenzenden Kästchen. Wird pro Feldgröße einmal berechnet. */
++export function adjacency(rows, cols) {
++  const key = rows + 'x' + cols;
++  let adj = adjCache.get(key);
++  if (adj) return adj;
++  const nH = (rows + 1) * cols;
++  adj = [];
++  for (let r = 0; r <= rows; r++) {
++    for (let c = 0; c < cols; c++) {
++      const out = [];
++      if (r > 0) out.push((r - 1) * cols + c);
++      if (r < rows) out.push(r * cols + c);
++      adj.push(out);
++    }
++  }
++  for (let r = 0; r < rows; r++) {
++    for (let c = 0; c <= cols; c++) {
++      const out = [];
++      if (c > 0) out.push(r * cols + c - 1);
++      if (c < cols) out.push(r * cols + c);
++      adj.push(out);
++    }
++  }
++  adj.nH = nH;
++  adjCache.set(key, adj);
++  return adj;
++}
++
++export const lineBoxes = (s, i) => adjacency(s.rows, s.cols)[i];
++
++export function newState(cfg, n, rng = Math.random) {
++  const { rows, cols } = cfg;
++  const nH = (rows + 1) * cols;
++  const nV = rows * (cols + 1);
++  const s = {
++    rows,
++    cols,
++    n,
++    nH,
++    extra: !!cfg.extraTurn,
++    lines: new Array(nH + nV).fill(FREE),
++    boxes: new Array(rows * cols).fill(-1),
++    sides: new Array(rows * cols).fill(0),
++    scores: new Array(n).fill(0),
++    turn: 0,
++    freeLeft: nH + nV,
++    over: false,
++    last: -1,
++    lastBoxes: [],
++    lastPlayer: -1,
++    winners: [],
++    draw: false,
++  };
++  prefill(s, cfg.prefill || 0, rng);
++  return s;
++}
++
++/** Zufällige Striche vorgeben, ohne dass ein Kästchen mehr als zwei Seiten bekommt. */
++function prefill(s, pct, rng) {
++  const target = Math.floor((s.lines.length * pct) / 100);
++  if (target <= 0) return;
++  const order = s.lines.map((_, i) => i);
++  for (let i = order.length - 1; i > 0; i--) {
++    const j = Math.floor(rng() * (i + 1));
++    [order[i], order[j]] = [order[j], order[i]];
++  }
++  let placed = 0;
++  for (const i of order) {
++    if (placed >= target) break;
++    const bs = lineBoxes(s, i);
++    if (bs.some((b) => s.sides[b] >= 2)) continue;
++    s.lines[i] = PRE;
++    s.freeLeft--;
++    for (const b of bs) s.sides[b]++;
++    placed++;
++  }
++}
++
++export function legalMoves(s) {
++  const out = [];
++  for (let i = 0; i < s.lines.length; i++) if (s.lines[i] === FREE) out.push(i);
++  return out;
++}
++
++export function cloneState(s) {
++  return {
++    ...s,
++    lines: s.lines.slice(),
++    boxes: s.boxes.slice(),
++    sides: s.sides.slice(),
++    scores: s.scores.slice(),
++    lastBoxes: s.lastBoxes.slice(),
++    winners: s.winners.slice(),
++  };
++}
++
++export function finish(s) {
++  s.over = true;
++  const best = Math.max(...s.scores);
++  s.winners = [];
++  s.scores.forEach((v, i) => { if (v === best) s.winners.push(i); });
++  s.draw = s.winners.length === s.n;
++}
++
++/** Spieler p zieht Linie i. Gibt die Zahl der dadurch geschlossenen Kästchen zurück. */
++export function applyMove(s, p, i) {
++  s.lines[i] = p;
++  s.freeLeft--;
++  const done = [];
++  for (const b of lineBoxes(s, i)) {
++    s.sides[b]++;
++    if (s.sides[b] === 4) {
++      s.boxes[b] = p;
++      s.scores[p]++;
++      done.push(b);
++    }
++  }
++  s.last = i;
++  s.lastBoxes = done;
++  s.lastPlayer = p;
++  if (s.freeLeft === 0) finish(s);
++  else if (!(done.length > 0 && s.extra)) s.turn = (p + 1) % s.n;
++  return done.length;
++}
+diff --git a/app/src/main/assets/www/js/games/kaesekaestchen/view.js b/app/src/main/assets/www/js/games/kaesekaestchen/view.js
+new file mode 100644
+index 0000000..d34f8e3
+--- /dev/null
++++ b/app/src/main/assets/www/js/games/kaesekaestchen/view.js
+@@ -0,0 +1,160 @@
++import { h, svg } from '../../ui.js';
++
++const SHAPES = [
++  () => svg('path', { d: 'M24 24L76 76M76 24L24 76' }),
++  () => svg('circle', { cx: 50, cy: 50, r: 29 }),
++  () => svg('path', { d: 'M50 18L84 79H16Z' }),
++  () => svg('rect', { x: 23, y: 23, width: 54, height: 54, rx: 7 }),
++];
++
++const U = 100; // Kantenlänge eines Kästchens in Zeichen-Einheiten
++const PAD = 34; // Rand um das Feld
++
++const chipMark = (seat) => svg('svg', { viewBox: '0 0 100 100', class: 'mark', 'aria-hidden': 'true' }, SHAPES[seat % 4]());
++
++function statusText(v) {
++  if (v.outcome) return 'Spiel beendet.';
++  const cur = v.seats[v.turn];
++  if (v.you < 0) return cur.name + ' ist dran – du schaust zu.';
++  if (v.turn === v.you) return v.again ? 'Kästchen! Du darfst nochmal.' : 'Du bist dran.';
++  if (v.again) return cur.name + (cur.bot ? ' darf nochmal …' : ' darf nochmal.');
++  return cur.bot ? cur.name + ' überlegt …' : cur.name + ' ist dran.';
++}
++
++function rulesText(v) {
++  return 'Zieh einen Strich zwischen zwei Punkten. Wer den vierten Strich eines Kästchens zieht, bekommt es'
++    + (v.extra ? ' und darf nochmal.' : '.')
++    + ' Wer am Ende die meisten Kästchen hat, gewinnt.';
++}
++
++/** Zeichnet das Spielfeld. update(view) wird bei jeder neuen Spielsicht aufgerufen. */
++export function mountView(root, ctx) {
++  const players = h('div', { class: 'ttt-players' });
++  const timerFill = h('div', { class: 'ttt-timer-fill' });
++  const timer = h('div', { class: 'ttt-timer', hidden: true }, timerFill);
++  const status = h('p', { class: 'ttt-status', 'aria-live': 'polite' });
++  const board = svg('svg', { class: 'dab-board', role: 'group', 'aria-label': 'Spielfeld' });
++  const rules = h('p', { class: 'ttt-rules' });
++  root.append(players, timer, status, board, rules);
++
++  let cur = null;
++  let recvAt = 0;
++  let dims = '';
++  let boxEls = [];
++  let edgeEls = [];
++
++  function clicked(i) {
++    if (!cur || cur.outcome || cur.you < 0 || cur.turn !== cur.you || cur.lines[i] !== -1) return;
++    ctx.act({ t: 'line', i });
++  }
++
++  function build(v) {
++    const { rows, cols, nH } = v;
++    dims = rows + 'x' + cols;
++    board.setAttribute('viewBox', '0 0 ' + (cols * U + 2 * PAD) + ' ' + (rows * U + 2 * PAD));
++    board.replaceChildren();
++    boxEls = [];
++    edgeEls = [];
++    const boxLayer = svg('g');
++    const edgeLayer = svg('g');
++    const dotLayer = svg('g');
++    for (let r = 0; r < rows; r++) {
++      for (let c = 0; c < cols; c++) {
++        const x = PAD + c * U;
++        const y = PAD + r * U;
++        const rect = svg('rect', { x, y, width: U, height: U });
++        const shape = svg('g', { class: 'dab-mark', transform: 'translate(' + (x + U / 4) + ' ' + (y + U / 4) + ') scale(0.5)' });
++        const g = svg('g', { class: 'dab-box' }, rect, shape);
++        g._owner = -1;
++        g._shape = shape;
++        boxEls.push(g);
++        boxLayer.append(g);
++      }
++    }
++    for (let i = 0; i < v.lines.length; i++) {
++      let x1, y1, x2, y2, name;
++      if (i < nH) {
++        const r = Math.floor(i / cols);
++        const c = i % cols;
++        x1 = PAD + c * U; y1 = PAD + r * U; x2 = x1 + U; y2 = y1;
++        name = 'Waagerechter Strich, Zeile ' + (r + 1) + ', Spalte ' + (c + 1);
++      } else {
++        const j = i - nH;
++        const r = Math.floor(j / (cols + 1));
++        const c = j % (cols + 1);
++        x1 = PAD + c * U; y1 = PAD + r * U; x2 = x1; y2 = y1 + U;
++        name = 'Senkrechter Strich, Zeile ' + (r + 1) + ', Spalte ' + (c + 1);
++      }
++      const g = svg('g', { class: 'dab-edge', role: 'button', 'aria-label': name, tabindex: '-1' },
++        svg('line', { x1, y1, x2, y2, class: 'dab-line' }),
++        svg('line', { x1, y1, x2, y2, class: 'dab-hit' }));
++      g.addEventListener('click', () => clicked(i));
++      g.addEventListener('keydown', (e) => {
++        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clicked(i); }
++      });
++      edgeEls.push(g);
++      edgeLayer.append(g);
++    }
++    for (let r = 0; r <= rows; r++) {
++      for (let c = 0; c <= cols; c++) {
++        dotLayer.append(svg('circle', { cx: PAD + c * U, cy: PAD + r * U, r: 8, class: 'dab-dot' }));
++      }
++    }
++    board.append(boxLayer, edgeLayer, dotLayer);
++  }
++
++  function update(v) {
++    cur = v;
++    recvAt = performance.now();
++    if (v.rows + 'x' + v.cols !== dims) build(v);
++    const canPlay = !v.outcome && v.you >= 0 && v.turn === v.you;
++    const fresh = new Set(v.lastBoxes);
++
++    v.boxes.forEach((owner, b) => {
++      const g = boxEls[b];
++      if (g._owner !== owner) {
++        g._shape.replaceChildren();
++        if (owner >= 0) g._shape.append(SHAPES[owner % 4]());
++        g._owner = owner;
++      }
++      g.setAttribute('class', 'dab-box' + (owner >= 0 ? ' owned s' + (owner % 4) : '') + (fresh.has(b) ? ' fresh' : ''));
++    });
++
++    v.lines.forEach((val, i) => {
++      const g = edgeEls[i];
++      const open = canPlay && val === -1;
++      g.setAttribute('class', 'dab-edge'
++        + (val >= 0 ? ' drawn s' + (val % 4) : val === -2 ? ' pre' : '')
++        + (open ? ' open' : '')
++        + (i === v.last ? ' last' : ''));
++      g.setAttribute('tabindex', open ? '0' : '-1');
++      g.setAttribute('aria-disabled', open ? 'false' : 'true');
++    });
++
++    players.replaceChildren(...v.seats.map((s, i) => h('div', {
++      class: 'chip s' + (i % 4) + (i === v.turn ? ' turn' : '') + (i === v.you ? ' me' : ''),
++    },
++    h('span', { class: 'chip-mark' }, chipMark(i)),
++    h('span', { class: 'chip-name', text: s.name + (i === v.you ? ' (du)' : '') }),
++    s.bot ? h('span', { class: 'chip-tag', text: 'Bot' }) : null,
++    h('span', { class: 'chip-score', text: String(v.scores[i]) }))));
++    status.textContent = statusText(v);
++    rules.textContent = rulesText(v);
++    tickTimer();
++  }
++
++  function tickTimer() {
++    if (!cur || !cur.timer) { timer.hidden = true; return; }
++    timer.hidden = false;
++    const left = Math.max(0, cur.timer.left - (performance.now() - recvAt));
++    timerFill.style.width = (100 * left / cur.timer.total) + '%';
++    timer.classList.toggle('low', left < 5000);
++  }
++
++  const iv = setInterval(tickTimer, 100);
++
++  return {
++    update,
++    destroy() { clearInterval(iv); root.replaceChildren(); },
++  };
++}
+diff --git a/tests/kaesekaestchen.test.js b/tests/kaesekaestchen.test.js
+new file mode 100644
+index 0000000..eff7a32
+--- /dev/null
++++ b/tests/kaesekaestchen.test.js
+@@ -0,0 +1,275 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import dab from '../app/src/main/assets/www/js/games/kaesekaestchen/index.js';
++import { newState, applyMove, legalMoves, cloneState, finish, lineBoxes, FREE, PRE } from '../app/src/main/assets/www/js/games/kaesekaestchen/rules.js';
++import { chooseMove, solve } from '../app/src/main/assets/www/js/games/kaesekaestchen/bot.js';
++
++const seats = (n) => Array.from({ length: n }, (_, i) => ({ id: 'p' + (i + 1), name: 'S' + (i + 1) }));
++const cfgOf = (o = {}) => dab.sanitize({ first: 'lobby', ...o });
++const engine = (o = {}, n = 2, clock) => dab.createEngine(cfgOf({ players: n, ...o }), seats(n), () => 0, clock);
++const seeded = (seed) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
++const line = (e, id, i) => e.act(id, { t: 'line', i });
++
++// Linien eines Kästchens (b) in einem Feld mit `cols` Spalten
++const boxLines = (rows, cols, b) => {
++  const r = Math.floor(b / cols);
++  const c = b % cols;
++  const nH = (rows + 1) * cols;
++  return [r * cols + c, (r + 1) * cols + c, nH + r * (cols + 1) + c, nH + r * (cols + 1) + c + 1];
++};
++
++test('Konfiguration wird bereinigt', () => {
++  const c = dab.sanitize({ cols: 99, rows: 1, players: 9, prefill: 33, extraTurn: 'false', first: 'x', timer: -4 });
++  assert.equal(c.cols, 10);
++  assert.equal(c.rows, 2);
++  assert.equal(c.players, 4);
++  assert.equal(c.prefill % 10, 0);
++  assert.equal(c.extraTurn, false);
++  assert.equal(c.first, 'random');
++  assert.equal(c.timer, 0);
++});
++
++test('Linien und Kästchen hängen richtig zusammen', () => {
++  const s = newState(cfgOf({ cols: 3, rows: 2 }), 2);
++  assert.equal(s.lines.length, 3 * 3 + 2 * 4);
++  // jedes Kästchen wird von genau vier Linien berührt, jede Linie berührt 1 oder 2 Kästchen
++  const count = new Array(6).fill(0);
++  for (let i = 0; i < s.lines.length; i++) {
++    const bs = lineBoxes(s, i);
++    assert.ok(bs.length === 1 || bs.length === 2);
++    bs.forEach((b) => count[b]++);
++  }
++  assert.deepEqual(count, [4, 4, 4, 4, 4, 4]);
++});
++
++test('Viertes Kästchen-Seite gibt das Kästchen und (mit Regel) noch einen Zug', () => {
++  const e = engine({ cols: 2, rows: 2 });
++  const ls = boxLines(2, 2, 0);
++  const other = boxLines(2, 2, 3).filter((x) => !ls.includes(x));
++  assert.ok(line(e, 'p1', ls[0]).ok);
++  assert.ok(line(e, 'p2', ls[1]).ok);
++  assert.ok(line(e, 'p1', ls[2]).ok);
++  assert.ok(line(e, 'p2', ls[3]).ok);
++  assert.equal(e.s.boxes[0], 1);
++  assert.equal(e.s.scores[1], 1);
++  assert.deepEqual(e.awaiting(), ['p2'], 'wer schließt, darf nochmal');
++  assert.equal(e.view('p1').again, true);
++  assert.ok(line(e, 'p2', other[0]).ok);
++  assert.deepEqual(e.awaiting(), ['p1']);
++  assert.equal(e.view('p1').again, false);
++});
++
++test('Ohne Extrazug wechselt der Zug auch nach einem Kästchen', () => {
++  const e = engine({ cols: 2, rows: 2, extraTurn: false });
++  const ls = boxLines(2, 2, 0);
++  for (let k = 0; k < 4; k++) assert.ok(line(e, k % 2 ? 'p2' : 'p1', ls[k]).ok);
++  assert.equal(e.s.scores[1], 1);
++  assert.deepEqual(e.awaiting(), ['p1']);
++});
++
++test('Ungültige Züge werden abgelehnt', () => {
++  const e = engine({ cols: 2, rows: 2 });
++  assert.equal(line(e, 'p2', 0).ok, false, 'falscher Spieler');
++  assert.ok(line(e, 'p1', 0).ok);
++  assert.equal(line(e, 'p2', 0).ok, false, 'schon gezogen');
++  assert.equal(line(e, 'p2', 999).ok, false, 'außerhalb');
++  assert.equal(line(e, 'p2', -1).ok, false);
++  assert.equal(line(e, 'p2', 1.5).ok, false);
++  assert.equal(e.act('p2', { t: 'nope' }).ok, false);
++  assert.equal(e.act('zz', { t: 'line', i: 1 }).ok, false, 'Zuschauer');
++});
++
++test('Komplette Partie: Punkte, Sieger, Spielende', () => {
++  const rng = seeded(7);
++  for (const n of [2, 3, 4]) {
++    const e = dab.createEngine(cfgOf({ cols: 3, rows: 3, players: n }), seats(n), rng);
++    let guard = 0;
++    while (!e.result() && guard++ < 500) {
++      const moves = legalMoves(e.s);
++      const [id] = e.awaiting();
++      assert.ok(line(e, id, moves[Math.floor(rng() * moves.length)]).ok);
++    }
++    const r = e.result();
++    assert.ok(r, 'Partie endet');
++    assert.equal(e.s.scores.reduce((a, b) => a + b, 0), 9, 'alle Kästchen verteilt');
++    assert.equal(e.s.freeLeft, 0);
++    assert.equal(e.act('p1', { t: 'line', i: 0 }).ok, false, 'nach Ende kein Zug');
++    const best = Math.max(...e.s.scores);
++    for (const id of r.winners) assert.equal(e.s.scores[e.seatIndex(id)], best);
++  }
++});
++
++test('Gleichstand ist ein Unentschieden, mehrere Spitzenreiter gewinnen gemeinsam', () => {
++  const s = newState(cfgOf({ cols: 2, rows: 2 }), 2);
++  s.scores = [2, 2];
++  finish(s);
++  assert.equal(s.draw, true);
++  const t = newState(cfgOf({ cols: 2, rows: 2, players: 3 }), 3);
++  t.scores = [2, 2, 0];
++  finish(t);
++  assert.equal(t.draw, false);
++  assert.deepEqual(t.winners, [0, 1]);
++});
++
++test('Vorgegebene Striche: nie ein Kästchen mit drei Seiten, Partie bleibt spielbar', () => {
++  for (const seed of [1, 2, 3]) {
++    const s = newState(cfgOf({ cols: 6, rows: 5, prefill: 50 }), 2, seeded(seed));
++    const pre = s.lines.filter((v) => v === PRE).length;
++    assert.ok(pre > 0 && pre <= Math.floor(s.lines.length / 2));
++    assert.ok(s.sides.every((x) => x <= 2));
++    assert.equal(s.freeLeft, s.lines.length - pre);
++    assert.equal(legalMoves(s).length, s.freeLeft);
++  }
++});
++
++test('Zeitlimit: zufälliger Strich, vorher passiert nichts', () => {
++  let now = 1000;
++  const e = engine({ cols: 3, rows: 3, timer: 10 }, 2, () => now);
++  assert.equal(e.tick(now + 5000), false);
++  assert.equal(e.tick(now + 10001), true);
++  assert.equal(e.s.freeLeft, 24 - 1);
++  assert.equal(e.view('p1').timer.total, 10000);
++});
++
++test('Sichtbare Daten: Zuschauer und Spieler', () => {
++  const e = engine({ cols: 2, rows: 2 });
++  assert.equal(e.view('p1').you, 0);
++  assert.equal(e.view('p2').you, 1);
++  assert.equal(e.view('zuschauer').you, -1);
++  const v = e.view('p1');
++  assert.equal(v.lines.length, 12);
++  assert.equal(v.seats.length, 2);
++  assert.equal(v.outcome, null);
++});
++
++// ---------------------------------------------------------------- Bots
++
++test('Bots (alle Stufen) spielen alle Varianten regelkonform zu Ende (Fuzz)', () => {
++  const rng = seeded(42);
++  const diffs = ['leicht', 'mittel', 'schwer'];
++  for (let k = 0; k < 40; k++) {
++    const n = 2 + Math.floor(rng() * 3);
++    const cfg = cfgOf({
++      cols: 2 + Math.floor(rng() * 5), rows: 2 + Math.floor(rng() * 4), players: n,
++      prefill: 10 * Math.floor(rng() * 5), extraTurn: rng() < 0.7, first: rng() < 0.5 ? 'random' : 'lobby',
++    });
++    const e = dab.createEngine(cfg, seats(n), rng);
++    const lv = seats(n).map(() => diffs[Math.floor(rng() * 3)]);
++    let guard = 0;
++    while (!e.result()) {
++      assert.ok(guard++ < 400, 'Endlosschleife');
++      const [id] = e.awaiting();
++      const a = dab.botAct(e, id, lv[e.seatIndex(id)], { budgetMs: 30 });
++      const r = e.act(id, a);
++      assert.ok(r.ok, JSON.stringify(cfg) + ' -> ' + r.error);
++    }
++    assert.equal(e.s.scores.reduce((x, y) => x + y, 0), cfg.rows * cfg.cols);
++  }
++});
++
++function stateWithThreeSides() {
++  // 2x2, Kästchen 0 hat drei Seiten; Kästchen 3 weit weg
++  const s = newState(cfgOf({ cols: 2, rows: 2 }), 2);
++  const ls = boxLines(2, 2, 0);
++  applyMove(s, 0, ls[0]); applyMove(s, 1, ls[1]); applyMove(s, 0, ls[2]);
++  s.turn = 1;
++  return { s, missing: ls[3] };
++}
++
++test('Mittlerer und schwerer Bot schließen ein offenes Kästchen', () => {
++  for (const diff of ['mittel', 'schwer']) {
++    const { s, missing } = stateWithThreeSides();
++    const e = { s, rng: () => 0.5, seatIndex: (id) => (id === 'p2' ? 1 : 0) };
++    const a = chooseMove(e, 'p2', diff, { budgetMs: 100 });
++    assert.equal(a.i, missing, diff);
++  }
++});
++
++test('Mittlerer Bot macht keine Geschenke, solange es einen sicheren Strich gibt', () => {
++  const rng = seeded(5);
++  for (let k = 0; k < 60; k++) {
++    const e = dab.createEngine(cfgOf({ cols: 4, rows: 4 }), seats(2), rng);
++    // zufällig spielen, bis wenige Züge übrig sind
++    while (!e.result() && e.s.freeLeft > 14) {
++      const m = legalMoves(e.s);
++      line(e, e.awaiting()[0], m[Math.floor(rng() * m.length)]);
++    }
++    if (e.result()) continue;
++    const s = e.s;
++    const moves = legalMoves(s);
++    const has = (m) => lineBoxes(s, m).some((b) => s.sides[b] === 3);
++    const gives = (m) => lineBoxes(s, m).some((b) => s.sides[b] === 2);
++    const a = chooseMove(e, e.awaiting()[0], 'mittel', { rng });
++    if (moves.some(has)) assert.ok(has(a.i), 'nimmt ein Kästchen');
++    else if (moves.some((m) => !gives(m))) assert.ok(!gives(a.i), 'gibt nichts her');
++  }
++});
++
++// Unabhängige Brute-Force-Lösung zum Vergleich (nutzt nur die Spielregeln)
++function brute(s, memo = new Map()) {
++  if (s.over) return 0;
++  const key = s.lines.map((v) => (v === FREE ? 0 : 1)).join('') ;
++  if (memo.has(key)) return memo.get(key);
++  let best = -Infinity;
++  for (const m of legalMoves(s)) {
++    const t = cloneState(s);
++    const p = t.turn;
++    const gain = applyMove(t, p, m);
++    const v = t.over ? gain : (t.turn === p ? gain + brute(t, memo) : gain - brute(t, memo));
++    best = Math.max(best, v);
++  }
++  memo.set(key, best);
++  return best;
++}
++
++test('Schwerer Bot spielt im Endspiel optimal (Vergleich mit Brute Force)', () => {
++  const rng = seeded(99);
++  for (const [cols, rows, extra] of [[2, 2, true], [2, 2, false], [2, 3, true], [3, 2, false]]) {
++    for (let k = 0; k < 4; k++) {
++      const s = newState(cfgOf({ cols, rows, extraTurn: extra }), 2);
++      // zufällig vorspielen, sodass noch höchstens 12 Linien frei sind
++      while (s.freeLeft > 12 - k && !s.over) {
++        const m = legalMoves(s);
++        applyMove(s, s.turn, m[Math.floor(rng() * m.length)]);
++      }
++      if (s.over) continue;
++      const r = solve(s, 5000);
++      assert.ok(r, 'Lösung gefunden');
++      const memo = new Map();
++      assert.equal(r.value, brute(s, memo), 'Wert stimmt');
++      for (const m of legalMoves(s)) {
++        const t = cloneState(s);
++        const p = t.turn;
++        const gain = applyMove(t, p, m);
++        const v = t.over ? gain : (t.turn === p ? gain + brute(t, memo) : gain - brute(t, memo));
++        assert.equal(r.moves.includes(m), v === r.value, 'beste Züge genau die optimalen');
++      }
++    }
++  }
++});
++
++test('Schwerer Bot bleibt auf großem Feld im Zeitbudget', () => {
++  const e = engine({ cols: 8, rows: 8 }, 2);
++  const t0 = Date.now();
++  const a = dab.botAct(e, e.awaiting()[0], 'schwer', { budgetMs: 100 });
++  assert.ok(Date.now() - t0 < 1500);
++  assert.ok(line(e, e.awaiting()[0], a.i).ok);
++});
++
++test('Schwerer Bot verliert im Duell nicht gegen den leichten (Endspiel exakt)', () => {
++  let hardWins = 0;
++  let easyWins = 0;
++  const rng = seeded(11);
++  for (let k = 0; k < 20; k++) {
++    const e = dab.createEngine(cfgOf({ cols: 3, rows: 3, first: 'lobby' }), seats(2), rng);
++    const level = { p1: k % 2 ? 'schwer' : 'leicht', p2: k % 2 ? 'leicht' : 'schwer' };
++    while (!e.result()) {
++      const [id] = e.awaiting();
++      assert.ok(e.act(id, dab.botAct(e, id, level[id], { budgetMs: 200, rng })).ok);
++    }
++    const w = e.result().winners[0];
++    if (w && level[w] === 'schwer') hardWins++;
++    else if (w) easyWins++;
++  }
++  assert.ok(hardWins > easyWins, `schwer ${hardWins} : leicht ${easyWins}`);
++});
+diff --git a/tests/kaesekaestchen.view.test.js b/tests/kaesekaestchen.view.test.js
+new file mode 100644
+index 0000000..e4df17d
+--- /dev/null
++++ b/tests/kaesekaestchen.view.test.js
+@@ -0,0 +1,59 @@
++// Ansicht-Test: zeichnet das Spielfeld in jsdom und klickt Striche an. Wird ohne das npm-Paket jsdom übersprungen.
++import test from 'node:test';
++import assert from 'node:assert/strict';
++
++let JSDOM = null;
++try { ({ JSDOM } = await import('jsdom')); } catch (e) { /* nicht installiert */ }
++const skip = JSDOM ? false : 'jsdom nicht installiert';
++
++test('Käsekästchen-Ansicht: Feld wird gezeichnet, nur der Spieler am Zug kann klicken', { skip }, async () => {
++  const dom = new JSDOM('<!doctype html><body><div id="r"></div></body>', { pretendToBeVisual: true });
++  Object.assign(globalThis, { window: dom.window, document: dom.window.document, Node: dom.window.Node });
++  const { default: dab } = await import('../app/src/main/assets/www/js/games/kaesekaestchen/index.js');
++
++  const cfg = dab.sanitize({ cols: 3, rows: 2, first: 'lobby' });
++  const e = dab.createEngine(cfg, [{ id: 'a', name: '<b>Anna</b>' }, { id: 'b', name: 'Ben' }], () => 0);
++  const root = document.getElementById('r');
++  const acts = [];
++  const ui = dab.mount(root, { act: (a) => acts.push(a) });
++  ui.update(e.view('a'));
++
++  const board = root.querySelector('.dab-board');
++  assert.equal(board.getAttribute('viewBox'), '0 0 368 268');
++  assert.equal(root.querySelectorAll('.dab-edge').length, 3 * 3 + 2 * 4);
++  assert.equal(root.querySelectorAll('.dab-box').length, 6);
++  assert.equal(root.querySelectorAll('.dab-dot').length, 4 * 3);
++  assert.equal(root.querySelectorAll('.dab-edge.open').length, 17, 'alle Striche anklickbar');
++  assert.match(root.querySelector('.ttt-status').textContent, /Du bist dran/);
++  assert.equal(root.querySelector('.chip-name').textContent, '<b>Anna</b> (du)', 'Name nur als Text');
++  assert.equal(root.querySelector('.chip-name').children.length, 0);
++
++  root.querySelectorAll('.dab-edge')[4].dispatchEvent(new dom.window.Event('click'));
++  assert.deepEqual(acts, [{ t: 'line', i: 4 }]);
++
++  // Sicht des Mitspielers: nichts anklickbar, Klick sendet nichts
++  ui.update(e.view('b'));
++  assert.equal(root.querySelectorAll('.dab-edge.open').length, 0);
++  root.querySelectorAll('.dab-edge')[5].dispatchEvent(new dom.window.Event('click'));
++  assert.equal(acts.length, 1);
++
++  // Zug + geschlossenes Kästchen werden gezeichnet
++  const nH = 9;
++  const ls = [0, 3, nH + 0, nH + 1]; // Kästchen 0: oben, unten, links, rechts
++  for (const [k, i] of ls.entries()) assert.ok(e.act(k % 2 ? 'b' : 'a', { t: 'line', i }).ok);
++  ui.update(e.view('a'));
++  assert.equal(root.querySelectorAll('.dab-box.owned').length, 1);
++  assert.equal(root.querySelectorAll('.dab-edge.drawn').length, 4);
++  assert.match(root.querySelector('.ttt-status').textContent, /darf nochmal/);
++  assert.equal(root.querySelectorAll('.chip-score')[1].textContent, '1');
++
++  // Spielende
++  while (!e.result()) {
++    const m = e.s.lines.findIndex((v) => v === -1);
++    e.act(e.awaiting()[0], { t: 'line', i: m });
++  }
++  ui.update(e.view('a'));
++  assert.equal(root.querySelectorAll('.dab-edge.open').length, 0);
++  assert.match(root.querySelector('.ttt-status').textContent, /beendet/);
++  ui.destroy();
++});
