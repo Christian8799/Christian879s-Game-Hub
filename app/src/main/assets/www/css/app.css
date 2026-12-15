@@ -320,6 +320,35 @@ input[type='range']:disabled { opacity: 0.55; }
 @keyframes dabpop { from { stroke-width: 26; } }
 @keyframes dabfresh { from { fill-opacity: 0.8; } }
 
+/* Mühle */
+.chip-hand { font-size: 0.78rem; color: var(--ink-soft); }
+.mue-chipstone { width: 22px; height: 22px; }
+.mue-board {
+  display: block; width: min(100%, 520px, max(260px, calc(100vh - 300px))); height: auto; margin: 0 auto;
+  background: var(--card); border: 3px solid var(--ink); border-radius: 18px; box-shadow: var(--shadow); touch-action: manipulation;
+}
+.mue-lines rect, .mue-lines line { fill: none; stroke: var(--ink); stroke-width: 5; stroke-linejoin: round; }
+.mue-mills line { stroke: var(--c); stroke-width: 12; stroke-linecap: round; opacity: 0.45; }
+.mue-hole { fill: var(--ink); }
+.mue-stone { fill: var(--c); stroke: var(--ink); stroke-width: 4; }
+.mue-mark { fill: #fff; stroke: none; }
+.mue-chipstone .mue-mark { fill: #fff; }
+.mue-pt.empty .mue-stone, .mue-pt.empty .mue-mark, .mue-pt.filled .mue-hole { display: none; }
+.mue-pt.filled:not(.alt) .mue-mark { display: none; }
+.mue-ring { fill: none; stroke: none; }
+.mue-hit { fill: transparent; pointer-events: none; }
+.mue-pt:focus { outline: none; }
+.mue-pt.act .mue-hit { pointer-events: all; cursor: pointer; }
+.mue-pt.open .mue-ring { stroke: var(--ink-soft); stroke-width: 3; stroke-dasharray: 5 6; }
+.mue-pt.open:hover .mue-ring { stroke: var(--ink); fill: #fff1b8; }
+.mue-pt.can .mue-ring { stroke: var(--ink-soft); stroke-width: 3; }
+.mue-pt.sel .mue-ring { stroke: var(--ink); stroke-width: 6; fill: #fff1b8; }
+.mue-pt.dest .mue-ring { stroke: var(--ok); stroke-width: 5; stroke-dasharray: 5 5; fill: #e2f5e9; }
+.mue-pt.rem .mue-ring { stroke: var(--p0); stroke-width: 5; animation: muepulse 0.8s ease-in-out infinite alternate; }
+.mue-pt.last .mue-stone { stroke-width: 7; }
+.mue-pt.filled.last .mue-stone { animation: pop 0.28s cubic-bezier(0.3, 1.6, 0.5, 1); }
+@keyframes muepulse { to { stroke-width: 9; opacity: 0.55; } }
+
 @keyframes pop { from { transform: scale(0.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes fadeout { to { opacity: 0.25; } }
 @keyframes winpulse { 50% { transform: scale(1.06); } }

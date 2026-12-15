@@ -10,7 +10,8 @@ Gegen andere Menschen oder gegen Bots, mit vielen Einstellungsmöglichkeiten fü
 | --- | --- |
 | Tic Tac Toe (Feldgröße 3–12, bis 4 Spieler, Schwerkraft, Misère, begrenzte Steine, Zugzeit, Bots in 3 Stufen) | fertig |
 | Käsekästchen (Feld 2–10 × 2–10, bis 4 Spieler, Extrazug an/aus, vorgegebene Striche, Zugzeit, Bots in 3 Stufen) | fertig |
-| Mühle, Schiffe versenken, Schach, Imposter, Stadt Land Fluss | folgen in den nächsten Etappen |
+| Mühle (3–11 Steine, optional Diagonalen, Springen, Schutz für Mühlen, Remis-Regeln, Zugzeit, Bots in 3 Stufen) | fertig |
+| Schiffe versenken, Schach, Imposter, Stadt Land Fluss | folgen in den nächsten Etappen |
 
 Fertig sind außerdem: Server + App, Lobbys mit Code und Lobbyliste, Mensch/Bot-Mischung, Zuschauer,
 automatisches Wiederverbinden, Revanche, Siegzähler.

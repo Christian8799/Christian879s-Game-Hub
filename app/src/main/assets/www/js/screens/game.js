@@ -4,10 +4,11 @@ import { getGame } from '../games/index.js';
 function outcomeText(v, meId) {
   const o = v.outcome;
   const nameOf = (id) => v.seats.find((s) => s.id === id)?.name ?? '?';
-  if (o.draw) return { title: 'Unentschieden', sub: 'Niemand hat gewonnen.' };
+  if (o.draw) return { title: 'Unentschieden', sub: o.reason || 'Niemand hat gewonnen.' };
   const names = o.winners.map(nameOf).join(' und ');
   let sub = '';
-  if (o.loser) sub = o.loser === meId ? 'Du hast die Reihe gelegt.' : nameOf(o.loser) + ' hat die Reihe gelegt.';
+  if (o.reason) sub = o.reason;
+  else if (o.loser) sub = o.loser === meId ? 'Du hast die Reihe gelegt.' : nameOf(o.loser) + ' hat die Reihe gelegt.';
   if (o.winners.includes(meId)) return { title: 'Du hast gewonnen!', sub };
   return { title: names + (o.winners.length > 1 ? ' gewinnen' : ' gewinnt'), sub };
 }

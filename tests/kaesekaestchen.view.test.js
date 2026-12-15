@@ -6,7 +6,7 @@ let JSDOM = null;
 try { ({ JSDOM } = await import('jsdom')); } catch (e) { /* nicht installiert */ }
 const skip = JSDOM ? false : 'jsdom nicht installiert';
 
-test('Käsekästchen-Ansicht: Feld wird gezeichnet, nur der Spieler am Zug kann klicken', { skip }, async () => {
+test('Käsekästchen-Ansicht: Feld wird gezeichnet, nur der Spieler am Zug kann klicken', { skip }, async (t) => {
   const dom = new JSDOM('<!doctype html><body><div id="r"></div></body>', { pretendToBeVisual: true });
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, Node: dom.window.Node });
   const { default: dab } = await import('../app/src/main/assets/www/js/games/kaesekaestchen/index.js');
@@ -16,6 +16,7 @@ test('Käsekästchen-Ansicht: Feld wird gezeichnet, nur der Spieler am Zug kann 
   const root = document.getElementById('r');
   const acts = [];
   const ui = dab.mount(root, { act: (a) => acts.push(a) });
+  t.after(() => ui.destroy()); // Timer der Ansicht auch bei einem Fehlschlag aufräumen
   ui.update(e.view('a'));
 
   const board = root.querySelector('.dab-board');
