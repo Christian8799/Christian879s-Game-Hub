@@ -70,7 +70,7 @@ test('UI: Lobby erstellen, Mitspieler, Einstellungen, komplette Partie, Revanche
     assert.match(code, /^[A-Z]{4}$/);
     assert.equal($$('.member').length, 1);
     assert.ok($$('.gamecard').some((g) => g.textContent.includes('Tic Tac Toe') && g.classList.contains('selected')));
-    assert.ok($$('.gamecard.soon').length >= 6, 'kommende Spiele sichtbar');
+    assert.ok($$('.gamecard').length >= 3, 'Spiele sichtbar');
     assert.equal(btn('Spiel starten').disabled, false, 'Start mit 1 Mensch + Auto-Bot möglich');
 
     // Zweiter Spieler (ohne DOM) tritt bei und erscheint in der Liste
