@@ -1,0 +1,85 @@
+/* Stadt Land Fluss – alle Klassen beginnen mit "sl-". Nutzt die globalen Bausteine (.card, .btn, .chip, .ttt-*). */
+
+.sl-head { display: flex; align-items: center; justify-content: center; gap: 16px; margin: 0 0 12px; }
+.sl-letter {
+  display: grid; place-items: center; width: 84px; height: 84px; font-size: 3.4rem; font-weight: 700; line-height: 1;
+  color: var(--ink); background: var(--card); border: 3px solid var(--ink); border-radius: var(--r); box-shadow: var(--shadow);
+}
+.sl-headtext { display: flex; flex-direction: column; gap: 2px; min-width: 7.5em; }
+.sl-round { margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--paper); }
+.sl-secs { min-height: 1.3em; font-size: 1.5rem; font-weight: 700; color: var(--paper); font-variant-numeric: tabular-nums; }
+.sl-banner {
+  margin: 0 0 14px; padding: 8px 12px; text-align: center; font-size: 1.15rem; font-weight: 700;
+  color: var(--ink); background: var(--p2); border: 3px solid var(--ink); border-radius: 12px; box-shadow: 0 3px 0 var(--ink);
+}
+/* kompakte Spielerchips: auch zehn Spieler brauchen nur wenige Zeilen */
+.sl-players { gap: 6px; margin-bottom: 10px; }
+.sl-players .chip { gap: 5px; padding: 2px 8px 2px 5px; font-size: 0.9rem; border-width: 2px; box-shadow: 0 2px 0 var(--ink); }
+.sl-players .chip.turn { box-shadow: 0 4px 0 var(--ink); }
+.sl-players .chip-mark { width: 20px; height: 20px; }
+.sl-players .chip-name { display: flex; max-width: 10em; white-space: nowrap; }
+.sl-cn { overflow: hidden; text-overflow: ellipsis; }
+.sl-du { flex: none; margin-left: 0.3em; } /* in einem Flex-Feld fällt das führende Leerzeichen weg */
+.sl-bannersecs { font-weight: 600; }
+.sl-fertig { background: var(--ok); }
+.chip.turn .sl-fertig { background: var(--ok); }
+
+/* Schreiben */
+.sl-field { margin: 0 0 12px; }
+.sl-label { display: block; margin: 0 0 4px; font-weight: 700; }
+.sl-input { font-size: 1.1rem; }
+.sl-input:disabled { opacity: 0.6; background: var(--card-2); }
+.sl-stop { margin-top: 6px; }
+.sl-hint { margin: 8px 0 0; text-align: center; min-height: 1.2em; }
+.sl-info { margin: 10px 0 0; text-align: center; font-weight: 600; color: var(--paper); min-height: 1.2em; }
+
+/* Prüfen und Punkte */
+.sl-cards { display: grid; gap: 14px; margin-bottom: 14px; }
+.sl-cat { margin: 0; padding: 12px 14px 14px; }
+.sl-cat-title { margin: 0 0 8px; font-size: 1.15rem; font-weight: 700; color: var(--p1); }
+.sl-rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.sl-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 8px 10px;
+  background: #fff; border: 2px solid var(--ink); border-radius: 12px;
+}
+.sl-row.me { background: #fff8d6; }
+.sl-who { display: flex; align-items: center; flex: 1 1 100%; gap: 6px; min-width: 0; font-size: 0.9rem; font-weight: 600; color: var(--ink-soft); }
+.sl-who .chip-mark { flex: none; width: 22px; height: 22px; }
+.sl-name { overflow-wrap: anywhere; }
+.sl-word { flex: 1 1 8em; font-size: 1.2rem; font-weight: 600; overflow-wrap: anywhere; }
+.sl-row.invalid .sl-word { text-decoration: line-through; text-decoration-thickness: 2px; }
+.sl-row.empty .sl-word { color: var(--ink-soft); }
+.sl-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; flex: 0 1 auto; margin-left: auto; }
+.sl-status { font-size: 0.9rem; font-weight: 600; }
+.sl-row.ok .sl-status, .sl-row.solo .sl-status { color: #1c7a43; }
+.sl-row.dup .sl-status { color: #8a5a00; }
+.sl-row.invalid .sl-status { color: #b1202c; }
+.sl-votes { font-size: 0.85rem; color: var(--ink-soft); }
+.sl-pts { min-width: 2.4em; font-size: 1.15rem; font-weight: 700; text-align: right; }
+.sl-doubt { white-space: normal; }
+
+/* Tabellen (scrollen innerhalb ihres Rahmens, nie die ganze Seite) */
+.sl-title { margin: 0 0 10px; font-size: 1.15rem; font-weight: 700; }
+.sl-tablewrap { max-width: 100%; margin: 0 0 14px; overflow-x: auto; -webkit-overflow-scrolling: touch; border: 2px solid var(--ink); border-radius: 12px; background: #fff; }
+.sl-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.sl-table th, .sl-table td { padding: 6px 8px; text-align: center; border-bottom: 2px solid var(--card-2); }
+.sl-table thead th { min-width: 4.2em; font-size: 0.85rem; color: var(--ink-soft); background: var(--card); }
+.sl-table thead th:first-child, .sl-tname { position: sticky; left: 0; min-width: 6.5em; max-width: 10em; text-align: left; background: var(--card); overflow-wrap: anywhere; }
+.sl-table tr.me td, .sl-table tr.me .sl-tname { font-weight: 700; }
+.sl-sum { font-weight: 700; background: var(--card-2); }
+.sl-total td, .sl-total th { border-top: 3px solid var(--ink); }
+.sl-tablewrap:focus-visible { outline-offset: 0; }
+
+/* Rangliste */
+.sl-rank { display: grid; gap: 8px; margin: 0 0 14px; padding: 0; list-style: none; }
+.sl-rankrow { display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; background: #fff; border: 2px solid var(--ink); border-radius: 12px; }
+.sl-rankrow.win { background: #fff1b8; border-width: 3px; }
+.sl-rankrow.me { font-weight: 700; }
+.sl-rankno { min-width: 1.6em; font-weight: 700; }
+.sl-rankname { flex: 1; overflow-wrap: anywhere; }
+.sl-rankpts { font-weight: 700; white-space: nowrap; }
+
+@media (max-width: 400px) {
+  .sl-letter { width: 72px; height: 72px; font-size: 2.9rem; }
+  .sl-head { gap: 12px; }
+}
