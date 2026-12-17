@@ -1,7 +1,10 @@
 // Ansicht für „Schiffe versenken“: Flotte platzieren (Dock, Vorschau), Schlacht mit Fadenkreuz und „Feuer!“, aufgedeckte Flotten am Ende.
+// Ziehen und Ablegen: Schiffe lassen sich aus dem Dock oder vom Feld auf eine neue Lage ziehen (Drehen mit R oder dem Knopf
+// auch während des Ziehens); im Kampf richtet man das Fadenkreuz durch Ziehen über das Feld aus. Antippen funktioniert weiter.
 
 import { h, svg } from '../../ui.js';
 import { useStyle } from '../style.js';
+import { attachDrag, animate } from '../dnd.js';
 import { autoPlace, placeError, shipCells, coordName, COLS } from './rules.js';
 
 const SHAPES = [
@@ -45,6 +48,46 @@ function pipsOf(v, i) {
     if (k >= 0) sunk.splice(k, 1);
     return { len, gone: k >= 0 };
   });
+}
+
+// ------------------------------------------------------------ Geometrie für Ziehen und Ablegen
+
+/** Zelle (r, c) unter einem Bildschirmpunkt oder null. */
+function cellAt(b, x, y) {
+  const n = b.n;
+  const a = b.cells[0].getBoundingClientRect();
+  const z = b.cells[n * n - 1].getBoundingClientRect();
+  const w = (z.right - a.left) / n;
+  const hh = (z.bottom - a.top) / n;
+  if (!(w > 0) || !(hh > 0)) return null;
+  const c = Math.floor((x - a.left) / w);
+  const r = Math.floor((y - a.top) / hh);
+  return r >= 0 && c >= 0 && r < n && c < n ? { r, c } : null;
+}
+
+const cellSize = (b) => b.cells[0].getBoundingClientRect().width || 28;
+
+/** Lage eines Schiffs, dessen Mitte bei c liegt (nach innen geschoben); null, wenn die Mitte nicht über dem Feld liegt. */
+function shipUnder(b, c, len, d) {
+  const mid = cellAt(b, c.x, c.y);
+  if (!mid) return null;
+  const off = Math.floor((len - 1) / 2);
+  let r = d === 'v' ? mid.r - off : mid.r;
+  let cc = d === 'h' ? mid.c - off : mid.c;
+  if (d === 'h') cc = Math.max(0, Math.min(b.n - len, cc));
+  else r = Math.max(0, Math.min(b.n - len, r));
+  return { r, c: cc, len, dir: d };
+}
+
+/** Geisterfigur eines Schiffs (len Segmente) in der Zellgröße des Feldes. */
+function shipGhost(len, d, cell) {
+  const segs = Array.from({ length: len }, () => {
+    const seg = h('span', { class: 'sv-seg' });
+    seg.style.width = cell + 'px';
+    seg.style.height = cell + 'px';
+    return seg;
+  });
+  return { node: h('div', { class: 'sv-ghostship' + (d === 'v' ? ' vert' : '') }, segs), w: d === 'h' ? len * cell : cell, h: d === 'h' ? cell : len * cell };
 }
 
 // ------------------------------------------------------------ Spielfeld
@@ -163,6 +206,11 @@ export function mountView(root, ctx) {
   let cross = null;
   let preview = null;
   let note = '';
+  let drags = []; // aktive Ziehen-Ablegen-Anbindungen (werden beim Neuaufbau gelöst)
+  let dragShip = null; // Geisterfigur des Schiffs, das gerade gezogen wird
+  let dragK = -1; // Flottenplatz des gezogenen Schiffs
+  let previewKey = '';
+  let dropped = null; // zuletzt abgelegtes Schiff (für die Einblend-Animation)
 
   const me = () => (cur && cur.you >= 0 ? cur.seats[cur.you] : null);
   const isReady = () => !!(me() && cur.ready[me().id]);
@@ -217,6 +265,7 @@ export function mountView(root, ctx) {
   }
 
   function placeHover(r, c) {
+    if (dragK >= 0) return; // beim Ziehen bestimmt die Geisterfigur die Vorschau
     if (!cur || cur.phase !== 'place' || isReady() || selK < 0) return;
     const ship = shipAt(r, c);
     preview = { cells: new Set(shipCells(ship).map(([rr, cc]) => rr * cur.size + cc)), ok: !placeError(cur.size, cur.touch, placed(), ship) };
@@ -224,7 +273,7 @@ export function mountView(root, ctx) {
   }
 
   function placeLeave() {
-    if (!preview) return;
+    if (dragK >= 0 || !preview) return;
     preview = null;
     if (cur) renderPlace();
   }
@@ -238,8 +287,86 @@ export function mountView(root, ctx) {
   function rotate() {
     if (isReady()) return;
     dir = dir === 'h' ? 'v' : 'h';
+    if (dragShip && dragK >= 0 && ui) { // während des Ziehens: Geisterfigur mitdrehen
+      const g = shipGhost(cur.fleet[dragK], dir, cellSize(ui.pboard));
+      dragShip.setContent(g.node, g.w, g.h);
+      previewKey = '';
+    }
     renderAll();
   }
+
+  const placeActive = () => !!cur && cur.phase === 'place' && cur.you >= 0 && !isReady();
+
+  /** Kurzes Aufploppen eines gerade abgelegten Schiffs. */
+  function popShip(ship) {
+    for (const [r, c] of shipCells(ship)) {
+      const cell = ui.pboard.cells[r * cur.size + c];
+      animate(cell, [{ transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 220 });
+    }
+  }
+
+  /** Gemeinsame Rückrufe für das Ziehen eines Schiffs (aus dem Dock oder vom Feld). */
+  const shipDrag = {
+    onStart(p) {
+      selK = p.k;
+      dragK = p.k;
+      if (p.from === 'board') { dir = p.orig.dir; slots[p.k] = null; }
+      note = '';
+      preview = null;
+      previewKey = '';
+      renderAll();
+    },
+    makeGhost(p) {
+      return shipGhost(cur.fleet[p.k], dir, cellSize(ui.pboard));
+    },
+    onMove(p, c, ghost) {
+      dragShip = ghost;
+      const ship = shipUnder(ui.pboard, c, cur.fleet[p.k], dir);
+      const key = ship ? [ship.r, ship.c, ship.dir].join() : '';
+      if (key === previewKey) return;
+      previewKey = key;
+      preview = ship
+        ? { cells: new Set(shipCells(ship).map(([r, cc]) => r * cur.size + cc)), ok: !placeError(cur.size, cur.touch, placed(), ship) }
+        : null;
+      renderPlace();
+    },
+    onDrop(p, c, ghost) {
+      const ship = shipUnder(ui.pboard, c, cur.fleet[p.k], dir);
+      preview = null;
+      previewKey = '';
+      if (!ship) return false;
+      const err = placeError(cur.size, cur.touch, placed(), ship);
+      if (err) { note = err; return false; }
+      slots[p.k] = ship;
+      selK = nextFree();
+      note = '';
+      dropped = ship;
+      ghost.remove();
+      return true;
+    },
+    home(p) {
+      if (p.from === 'dock') {
+        const r = ui.dock[p.k].getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }
+      const cells = shipCells(p.orig);
+      const [f, l] = [cells[0], cells[cells.length - 1]].map(([r, c]) => ui.pboard.cells[r * cur.size + c].getBoundingClientRect());
+      return { x: (f.left + f.width / 2 + l.left + l.width / 2) / 2, y: (f.top + f.height / 2 + l.top + l.height / 2) / 2 };
+    },
+    onEnd(p, accepted) {
+      dragShip = null;
+      dragK = -1;
+      preview = null;
+      previewKey = '';
+      if (!accepted && p.from === 'board' && !slots[p.k]) { slots[p.k] = p.orig; dir = p.orig.dir; selK = nextFree(); }
+      renderAll();
+      if (accepted && dropped) popShip(dropped);
+      dropped = null;
+    },
+    onKey(e) {
+      if (e.key === 'r' || e.key === 'R') { e.preventDefault(); rotate(); }
+    },
+  };
 
   // ------------------------------------------------------------ Kampf
 
@@ -259,6 +386,8 @@ export function mountView(root, ctx) {
   // ------------------------------------------------------------ Aufbau
 
   function build(v) {
+    for (const d of drags) d.detach();
+    drags = [];
     stage.replaceChildren();
     const n = v.size;
     ui = {};
@@ -279,6 +408,21 @@ export function mountView(root, ctx) {
       ui.note = h('p', { class: 'sv-note', 'aria-live': 'polite' });
       ui.place.append(ui.pboard.el, ui.dockBox, h('div', { class: 'sv-tools' }, ui.rotate, ui.random, ui.clear), ui.note, ui.go, ui.undo);
       ui.place.addEventListener('keydown', (e) => { if (e.key === 'r' || e.key === 'R') rotate(); });
+      // Ziehen und Ablegen: aus dem Dock …
+      ui.dock.forEach((item, k) => {
+        drags.push(attachDrag(item, { ...shipDrag, canStart: () => (placeActive() && !slots[k] ? { k, from: 'dock' } : null) }));
+      });
+      // … und ein gesetztes Schiff auf dem Feld verschieben
+      drags.push(attachDrag(ui.pboard.el, {
+        ...shipDrag,
+        canStart(e) {
+          if (!placeActive()) return null;
+          const cell = cellAt(ui.pboard, e.clientX, e.clientY);
+          if (!cell) return null;
+          const k = slots.findIndex((s) => s && shipCells(s).some(([r, c]) => r === cell.r && c === cell.c));
+          return k >= 0 ? { k, from: 'board', orig: slots[k] } : null;
+        },
+      }));
     }
 
     // Kampf
@@ -289,6 +433,22 @@ export function mountView(root, ctx) {
     ui.tboard = makeBoard(n, 'Feld des Gegners', { click: battleClick });
     ui.fire = h('button', { class: 'btn primary big sv-fire', type: 'button', onclick: fire });
     ui.battle.append(ui.tabBox, ui.tcap, ui.tboard.el, ui.fire);
+    // Fadenkreuz durch Ziehen über das Feld ausrichten (auf Touch-Geräten über dem Finger)
+    drags.push(attachDrag(ui.tboard.el, {
+      lift: 44,
+      canStart(e) {
+        if (!canFire() || target < 0 || cur.seats[target].out) return null;
+        return cellAt(ui.tboard, e.clientX, e.clientY) ? {} : null;
+      },
+      onMove(p, c) {
+        const cell = cellAt(ui.tboard, c.x, c.y);
+        if (!cell || cur.fields[target].grid[cell.r][cell.c] !== '.') return;
+        if (cross && cross.target === target && cross.r === cell.r && cross.c === cell.c) return;
+        cross = { target, r: cell.r, c: cell.c };
+        renderAll();
+      },
+      onDrop() { return true; },
+    }));
     if (v.you >= 0) {
       ui.oboard = makeBoard(n, 'Deine Flotte');
       ui.oboard.el.classList.add('sv-mini');
@@ -360,6 +520,7 @@ export function mountView(root, ctx) {
     ui.rotate.disabled = ready;
     ui.random.disabled = ready;
     ui.clear.disabled = ready || !placed().length;
+    ui.place.classList.toggle('live', !ready);
     ui.go.hidden = ready;
     ui.go.disabled = !slots.every(Boolean);
     ui.undo.hidden = !ready;
@@ -395,6 +556,7 @@ export function mountView(root, ctx) {
       active: canFire() && !tseat.out,
     });
     ui.tboard.el.setAttribute('aria-label', 'Feld von ' + tseat.name);
+    ui.battle.classList.toggle('live', canFire() && !tseat.out);
     ui.fire.hidden = !seated;
     ui.fire.disabled = !(canFire() && cross);
     ui.fire.textContent = v.shots === 'salvo' && canFire() ? 'Feuer! (noch ' + plural(v.shotsLeft, 'Schuss', 'Schüsse') + ')' : 'Feuer!';
@@ -453,6 +615,6 @@ export function mountView(root, ctx) {
 
   return {
     update,
-    destroy() { clearInterval(iv); root.replaceChildren(); },
+    destroy() { clearInterval(iv); for (const d of drags) d.detach(); drags = []; root.replaceChildren(); },
   };
 }

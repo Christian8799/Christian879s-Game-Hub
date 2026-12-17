@@ -1,4 +1,5 @@
 import { h, svg } from '../../ui.js';
+import { attachDrag, animate } from '../dnd.js';
 
 const C = 200; // Mittelpunkt der Zeichenfläche
 const HALF = [168, 112, 56]; // halbe Kantenlänge der drei Ringe
@@ -36,15 +37,50 @@ function rulesText(v) {
     + ' Wer nur noch zwei Steine hat oder nicht mehr ziehen kann, verliert.';
 }
 
+/** Eine Spielfigur (Stein) als kleines SVG, z. B. für die Geisterfigur beim Ziehen. */
+function stoneSvg(seat, cls) {
+  return svg('svg', { viewBox: '-30 -30 60 60', class: cls + ' s' + (seat % 4), 'aria-hidden': 'true' },
+    svg('circle', { r: 21, class: 'mue-stone' }),
+    seat % 2 ? svg('circle', { r: 6, class: 'mue-mark' }) : null);
+}
+
+/**
+ * Vergleicht zwei Stellungen: welche Steine gleiten (from → to), welche neu gesetzt (places) und welche
+ * entfernt wurden (fades). null, wenn sich zu viel geändert hat (neue Partie, Wiederverbinden).
+ */
+export function diffStones(a, b) {
+  const filled = [];
+  const emptied = [];
+  for (let i = 0; i < 24; i++) {
+    if (a[i] === b[i]) continue;
+    if (b[i] >= 0) filled.push(i);
+    if (a[i] >= 0) emptied.push(i);
+  }
+  if (filled.length + emptied.length === 0 || filled.length + emptied.length > 4) return null;
+  const used = new Set();
+  const slides = [];
+  const places = [];
+  for (const i of filled) {
+    const j = emptied.find((k) => !used.has(k) && a[k] === b[i]);
+    if (j === undefined) places.push(i);
+    else { used.add(j); slides.push({ from: j, to: i }); }
+  }
+  const fades = emptied.filter((k) => !used.has(k)).map((k) => ({ at: k, owner: a[k] }));
+  return { slides, places, fades };
+}
+
 /** Zeichnet das Brett. update(view) wird bei jeder neuen Spielsicht aufgerufen. */
 export function mountView(root, ctx) {
   const players = h('div', { class: 'ttt-players' });
   const timerFill = h('div', { class: 'ttt-timer-fill' });
   const timer = h('div', { class: 'ttt-timer', hidden: true }, timerFill);
   const status = h('p', { class: 'ttt-status', 'aria-live': 'polite' });
+  const handTok = h('div', { class: 'mue-handtok', role: 'img', 'aria-label': 'Stein aus der Hand' });
+  const handText = h('span', { class: 'mue-handtext', text: 'Ziehe den Stein auf ein freies Feld – oder tippe das Feld an.' });
+  const handBar = h('div', { class: 'mue-handbar', hidden: true }, handTok, handText);
   const board = svg('svg', { class: 'mue-board', viewBox: '0 0 400 400', role: 'group', 'aria-label': 'Spielbrett' });
   const rules = h('p', { class: 'ttt-rules' });
-  root.append(players, timer, status, board, rules);
+  root.append(players, timer, status, handBar, board, rules);
 
   let cur = null;
   let recvAt = 0;
@@ -52,11 +88,20 @@ export function mountView(root, ctx) {
   let sel = -1;
   let pts = [];
   let millLayer = null;
+  let fxLayer = null;
+  let stones = []; // je Punkt: { stone, mark } für die Animationen
+  let prevPts = null; // zuletzt gezeichnete Stellung (für Gleit-Animationen)
+  let dragFrom = -1; // Punkt, von dem gerade ein Stein gezogen wird
+  let dragOver = -1; // Zielpunkt unter der gezogenen Figur
+  let handDrag = false; // der Stein aus der Hand wird gezogen
+  let parked = null; // abgelegte Geisterfigur, die auf das Zug-Ergebnis wartet { ghost, from, to, sig, timer }
 
   function build(diag) {
     diagBuilt = diag;
     board.replaceChildren();
     pts = [];
+    stones = [];
+    prevPts = null;
     const lines = svg('g', { class: 'mue-lines' });
     for (let r = 0; r < 3; r++) {
       lines.append(svg('rect', { x: C - HALF[r], y: C - HALF[r], width: 2 * HALF[r], height: 2 * HALF[r] }));
@@ -77,6 +122,7 @@ export function mountView(root, ctx) {
         svg('circle', { r: 21, class: 'mue-stone' }),
         svg('circle', { r: 6, class: 'mue-mark' }),
         svg('circle', { r: 30, class: 'mue-hit' }));
+      stones.push({ stone: g.querySelector('.mue-stone'), mark: g.querySelector('.mue-mark') });
       g.addEventListener('click', () => clicked(i));
       g.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); clicked(i); }
@@ -84,7 +130,163 @@ export function mountView(root, ctx) {
       pts.push(g);
       pointLayer.append(g);
     }
-    board.append(lines, millLayer, pointLayer);
+    fxLayer = svg('g', { class: 'mue-fx' });
+    board.append(lines, millLayer, pointLayer, fxLayer);
+  }
+
+  // ------------------------------------------------------------ Ziehen und Ablegen
+
+  /** Punkt (0–23), der einem Bildschirmpunkt am nächsten liegt (höchstens ~36 Einheiten entfernt), sonst -1. */
+  function pointAt(cx, cy) {
+    const r = board.getBoundingClientRect();
+    if (!r.width || !r.height) return -1;
+    const vx = ((cx - r.left) / r.width) * 400;
+    const vy = ((cy - r.top) / r.height) * 400;
+    let best = -1;
+    let bd = 36;
+    for (let i = 0; i < 24; i++) {
+      const [x, y] = pos(i);
+      const d = Math.hypot(vx - x, vy - y);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+
+  function pointCenter(i) {
+    const r = board.getBoundingClientRect();
+    const [x, y] = pos(i);
+    return [r.left + (x / 400) * r.width, r.top + (y / 400) * r.height];
+  }
+
+  const myTurn = () => !!cur && !cur.outcome && cur.you >= 0 && cur.turn === cur.you;
+  const stoneSize = () => (board.getBoundingClientRect().width / 400) * 62;
+
+  function releaseParked(back) {
+    if (!parked) return;
+    const p = parked;
+    parked = null;
+    clearTimeout(p.timer);
+    if (back && p.home) {
+      const [x, y] = p.home();
+      p.ghost.slideTo(x, y, () => { p.ghost.remove(); if (cur) paint(); });
+    } else {
+      p.ghost.remove();
+    }
+  }
+
+  function park(ghost, to, home, sig) {
+    const [cx, cy] = pointCenter(to);
+    ghost.slideTo(cx, cy, null, 90);
+    parked = { ghost, to, home, sig, timer: setTimeout(() => releaseParked(true), 1500) };
+  }
+
+  const sigOf = (v) => v.pts.join('') + '|' + v.turn + '|' + v.phase;
+
+  // Stein auf dem Brett ziehen (Ziehen- und Springphase)
+  const dragStone = attachDrag(board, {
+    canStart(e) {
+      if (!myTurn() || (cur.phase !== 'move' && cur.phase !== 'fly')) return null;
+      const i = pointAt(e.clientX, e.clientY);
+      if (i < 0 || !cur.dests[i]) return null;
+      return { from: i, seat: cur.pts[i] };
+    },
+    onStart(p) {
+      releaseParked(false);
+      sel = p.from;
+      dragFrom = p.from;
+      paint();
+    },
+    makeGhost(p) {
+      const size = stoneSize();
+      return { node: stoneSvg(p.seat, 'mue-dragstone'), w: size * 1.1 };
+    },
+    onMove(p, c) {
+      const t = pointAt(c.x, c.y);
+      const ok = t >= 0 && (cur.dests[p.from] || []).includes(t) ? t : -1;
+      if (ok !== dragOver) { dragOver = ok; paint(); }
+    },
+    onDrop(p, c, ghost) {
+      const t = pointAt(c.x, c.y);
+      dragOver = -1;
+      if (!myTurn() || t < 0 || !(cur.dests[p.from] || []).includes(t)) { paint(); return false; }
+      park(ghost, t, () => pointCenter(p.from), sigOf(cur));
+      parked.from = p.from;
+      sel = -1;
+      ctx.act({ t: 'move', from: p.from, to: t });
+      return true;
+    },
+    home(p) {
+      const [x, y] = pointCenter(p.from);
+      return { x, y };
+    },
+    onEnd() {
+      dragFrom = -1;
+      dragOver = -1;
+      if (cur) paint();
+    },
+  });
+
+  // Stein aus der Hand auf ein freies Feld ziehen (Setzphase)
+  const dragHand = attachDrag(handTok, {
+    canStart() {
+      return myTurn() && cur.phase === 'place' ? { seat: cur.you } : null;
+    },
+    onStart() { releaseParked(false); handDrag = true; paint(); },
+    makeGhost(p) {
+      const size = stoneSize();
+      return { node: stoneSvg(p.seat, 'mue-dragstone'), w: size * 1.1 };
+    },
+    onMove(p, c) {
+      const t = pointAt(c.x, c.y);
+      const ok = t >= 0 && cur.places.includes(t) ? t : -1;
+      if (ok !== dragOver) { dragOver = ok; paint(); }
+    },
+    onDrop(p, c, ghost) {
+      const t = pointAt(c.x, c.y);
+      dragOver = -1;
+      if (!myTurn() || t < 0 || !cur.places.includes(t)) { paint(); return false; }
+      park(ghost, t, () => { const r = handTok.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sigOf(cur));
+      ctx.act({ t: 'place', p: t });
+      return true;
+    },
+    home() {
+      const r = handTok.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    },
+    onEnd() {
+      handDrag = false;
+      dragOver = -1;
+      if (cur) paint();
+    },
+  });
+
+  // ------------------------------------------------------------ Animationen
+
+  /** Steine gleiten lassen, neue Steine einblenden, entfernte ausblenden. */
+  function playDiff(plan, skipTo) {
+    for (const f of plan.fades) {
+      const [x, y] = pos(f.at);
+      const g = svg('g', { transform: 'translate(' + x + ' ' + y + ')', class: 'mue-ghoststone s' + (f.owner % 4) },
+        svg('circle', { r: 21, class: 'mue-stone' }),
+        f.owner % 2 ? svg('circle', { r: 6, class: 'mue-mark' }) : null);
+      fxLayer.append(g);
+      const a = animate(g, [{ transform: 'translate(' + x + 'px, ' + y + 'px) scale(1)', opacity: 1 }, { transform: 'translate(' + x + 'px, ' + y + 'px) scale(0.3)', opacity: 0 }], { duration: 320, easing: 'ease-in' });
+      if (a) a.onfinish = () => g.remove(); else g.remove();
+    }
+    for (const sl of plan.slides) {
+      if (sl.to === skipTo) continue;
+      const [fx, fy] = pos(sl.from);
+      const [tx, ty] = pos(sl.to);
+      for (const el of [stones[sl.to].stone, stones[sl.to].mark]) {
+        animate(el, [{ transform: 'translate(' + (fx - tx) + 'px, ' + (fy - ty) + 'px)' }, { transform: 'translate(0px, 0px)' }], { duration: 260 });
+      }
+    }
+    for (const i of plan.places) {
+      if (i === skipTo) continue;
+      for (const el of [stones[i].stone, stones[i].mark]) {
+        animate(el, [{ transform: 'scale(0.2)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: 0.7 }, { transform: 'scale(1)', opacity: 1 }], { duration: 260 });
+      }
+    }
   }
 
   function clicked(i) {
@@ -126,6 +328,8 @@ export function mountView(root, ctx) {
         + (remSet.has(i) ? ' rem' : '')
         + (movable ? ' can' : '')
         + (i === sel ? ' sel' : '')
+        + (i === dragFrom || (parked && i === parked.from) ? ' dragging' : '')
+        + (i === dragOver ? ' over' : '')
         + (i === v.last.to ? ' last' : '')
         + (act ? ' act' : ''));
       g.setAttribute('tabindex', act ? '0' : '-1');
@@ -133,6 +337,15 @@ export function mountView(root, ctx) {
       const ring = Math.floor(i / 8) + 1;
       g.setAttribute('aria-label', 'Ring ' + ring + ', Punkt ' + ((i % 8) + 1) + ', ' + (val < 0 ? 'frei' : 'Stein von ' + v.seats[val].name));
     });
+    board.setAttribute('class', 'mue-board' + (mine ? ' live' : ''));
+    const showHand = mine && v.phase === 'place';
+    handBar.hidden = !showHand;
+    if (showHand) {
+      const seat = v.you % 4;
+      if (handTok._seat !== seat) { handTok._seat = seat; handTok.replaceChildren(stoneSvg(seat, 'mue-handstone')); }
+      handTok.classList.toggle('drag', handDrag);
+      handText.textContent = 'Noch ' + v.toPlace[v.you] + ' zu setzen: ziehe den Stein auf ein freies Feld – oder tippe das Feld an.';
+    }
     millLayer.replaceChildren(...v.mills.map((m) => {
       const [x1, y1] = pos(m.cells[0]);
       const [x2, y2] = pos(m.cells[2]);
@@ -145,7 +358,13 @@ export function mountView(root, ctx) {
     recvAt = performance.now();
     if (diagBuilt !== v.diag) build(v.diag);
     if (v.turn !== v.you || (v.phase !== 'move' && v.phase !== 'fly') || !v.dests[sel]) sel = -1;
+    // Geisterfigur ablegen, sobald das Ergebnis des Zuges da ist (der echte Stein steht dann schon auf dem Zielfeld)
+    const skipTo = parked ? parked.to : -1;
+    if (parked && sigOf(v) !== parked.sig) releaseParked(false);
+    const plan = prevPts ? diffStones(prevPts, v.pts) : null;
     paint();
+    if (plan) playDiff(plan, skipTo);
+    prevPts = v.pts.slice();
     players.replaceChildren(...v.seats.map((s, i) => h('div', {
       class: 'chip s' + (i % 4) + (i === v.turn ? ' turn' : '') + (i === v.you ? ' me' : ''),
     },
@@ -171,6 +390,6 @@ export function mountView(root, ctx) {
 
   return {
     update,
-    destroy() { clearInterval(iv); root.replaceChildren(); },
+    destroy() { clearInterval(iv); dragStone.detach(); dragHand.detach(); releaseParked(false); root.replaceChildren(); },
   };
 }

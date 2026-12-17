@@ -346,8 +346,19 @@ input[type='range']:disabled { opacity: 0.55; }
 .mue-pt.dest .mue-ring { stroke: var(--ok); stroke-width: 5; stroke-dasharray: 5 5; fill: #e2f5e9; }
 .mue-pt.rem .mue-ring { stroke: var(--p0); stroke-width: 5; animation: muepulse 0.8s ease-in-out infinite alternate; }
 .mue-pt.last .mue-stone { stroke-width: 7; }
-.mue-pt.filled.last .mue-stone { animation: pop 0.28s cubic-bezier(0.3, 1.6, 0.5, 1); }
 @keyframes muepulse { to { stroke-width: 9; opacity: 0.55; } }
+
+/* Ziehen und Ablegen */
+.mue-board.live { touch-action: none; } /* am Zug: Ziehen mit dem Finger, ohne dass die Seite scrollt */
+.mue-pt.dragging .mue-stone, .mue-pt.dragging .mue-mark { opacity: 0.3; }
+.mue-pt.over .mue-ring { stroke: var(--ok); stroke-width: 6; stroke-dasharray: none; fill: #c6efd5; }
+.mue-dragstone { display: block; width: 100%; height: 100%; }
+.mue-ghoststone { pointer-events: none; }
+.mue-handbar { display: flex; align-items: center; justify-content: center; gap: 10px; max-width: 520px; margin: 0 auto 8px; color: var(--paper); font-size: 0.92rem; }
+.mue-handtok { flex: 0 0 auto; width: 52px; height: 52px; padding: 4px; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; background: var(--card); border: 3px solid var(--ink); border-radius: 50%; box-shadow: 0 3px 0 var(--ink); }
+.mue-handtok.drag { opacity: 0.5; cursor: grabbing; }
+.mue-handstone { display: block; width: 100%; height: 100%; }
+.mue-handtext { flex: 0 1 auto; }
 
 @keyframes pop { from { transform: scale(0.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes fadeout { to { opacity: 0.25; } }

@@ -5,9 +5,12 @@
 // Eine andere eigene Figur antippen wechselt die Auswahl. Bei Umwandlung erscheint ein Auswahldialog.
 // Tastatur: Pfeiltasten bewegen den Fokus über das Brett, Eingabe/Leertaste wählt aus bzw. zieht.
 // Die Zugliste lässt sich durchblättern (die Stellung wird aus Startstellung und Zügen nachgespielt).
+// Ziehen und Ablegen: Eine eigene Figur lässt sich mit Maus oder Finger auf ein Zielfeld ziehen (Antippen geht weiter).
+// Gezogene Züge gleiten animiert über das Brett (auch Rochade, Umwandlung); Geschlagenes blendet aus.
 
 import { h, svg } from '../../ui.js';
 import { useStyle } from '../style.js';
+import { attachDrag, animate } from '../dnd.js';
 import { pieceGroup, pieceIcon, PIECE_NAMES } from './pieces.js';
 import { Position, boardArray, parseSq, sqName, CHAR_PROMO } from './rules.js';
 
@@ -23,6 +26,41 @@ function pieceLabel(code) {
   const white = code[0] === 'w';
   const type = code[1].toUpperCase();
   return (white ? 'weiß' : 'schwarz') + (type === 'Q' ? 'e ' : 'er ') + PIECE_NAMES[type];
+}
+
+/**
+ * Vergleicht zwei Stellungen und liefert, welche Figuren gleiten (from → to) und welche ausblenden (geschlagen).
+ * null, wenn sich zu viel geändert hat (Springen beim Durchblättern) oder nichts hinzugekommen ist.
+ */
+export function diffBoards(a, b) {
+  const added = [];
+  const gone = [];
+  for (let i = 0; i < 64; i++) {
+    if (a[i] === b[i]) continue;
+    if (b[i]) added.push(i);
+    if (a[i]) gone.push(i);
+  }
+  if (!added.length || added.length + gone.length > 6) return null;
+  const dist = (x, y) => Math.max(Math.abs((x % 8) - (y % 8)), Math.abs(Math.floor(x / 8) - Math.floor(y / 8)));
+  const used = new Set();
+  const slides = [];
+  const unmatched = [];
+  const nearest = (i, ok) => {
+    let best = -1;
+    for (const j of gone) if (!used.has(j) && ok(j) && (best < 0 || dist(i, j) < dist(i, best))) best = j;
+    return best;
+  };
+  for (const i of added) {
+    const j = nearest(i, (k) => a[k] === b[i]);
+    if (j < 0) unmatched.push(i);
+    else { used.add(j); slides.push({ from: j, to: i }); }
+  }
+  for (const i of unmatched) { // Umwandlung: der Bauer gleicher Farbe läuft los
+    const j = nearest(i, (k) => a[k][1].toLowerCase() === 'p' && a[k][0] === b[i][0]);
+    if (j >= 0) { used.add(j); slides.push({ from: j, to: i }); }
+  }
+  const fades = gone.filter((j) => !used.has(j)).map((j) => ({ at: j, code: a[j] }));
+  return { slides, fades };
 }
 
 function fmtClock(ms) {
@@ -128,6 +166,10 @@ export function mountView(root, ctx) {
   let cursor = 36;
   let movesKey = '';
   let replay = null; // { key, pos, n }
+  let shown = null; // zuletzt gezeichnete Stellung { round, flipped, board } für die Gleit-Animation
+  let dragFrom = -1; // Feld der Figur, die gerade gezogen wird
+  let dragOver = -1; // Feld unter der gezogenen Figur
+  let parked = null; // abgelegte Geisterfigur, die auf das Zug-Ergebnis wartet { ghost, from, to, sig, round, timer }
 
   const live = () => cur.moves.length;
   const shownPly = () => (browse === null ? live() : browse);
@@ -160,6 +202,85 @@ export function mountView(root, ctx) {
     }
     return r.pos;
   }
+
+  // ---------------------------------------------------------- Ziehen und Ablegen
+  /** Feld (0 = a8 … 63 = h1) unter einem Bildschirmpunkt oder -1. */
+  function squareAt(cx, cy) {
+    const r = board.getBoundingClientRect();
+    if (!r.width || !r.height) return -1;
+    const col = Math.floor(((cx - r.left) / r.width) * 8);
+    const row = Math.floor(((cy - r.top) / r.height) * 8);
+    if (col < 0 || col > 7 || row < 0 || row > 7) return -1;
+    return (flipped ? 7 - row : row) * 8 + (flipped ? 7 - col : col);
+  }
+
+  /** Mitte eines Feldes in Bildschirmkoordinaten. */
+  function squareCenter(i) {
+    const r = board.getBoundingClientRect();
+    const [x, y] = layoutPos(i);
+    return [r.left + ((x + 25) / 400) * r.width, r.top + ((y + 25) / 400) * r.height];
+  }
+
+  function releaseParked(back) {
+    if (!parked) return;
+    const p = parked;
+    parked = null;
+    clearTimeout(p.timer);
+    if (back) {
+      const [x, y] = squareCenter(p.from);
+      p.ghost.slideTo(x, y, () => { p.ghost.remove(); if (cur) render(); });
+    } else {
+      p.ghost.remove();
+    }
+  }
+
+  const drag = attachDrag(board, {
+    canStart(e) {
+      if (!cur || !canPlay()) return null;
+      const i = squareAt(e.clientX, e.clientY);
+      if (i < 0 || !isMine(cur.board[i])) return null;
+      return { from: i, code: cur.board[i] };
+    },
+    onStart(p) {
+      releaseParked(false);
+      dragFrom = p.from;
+      sel = p.from;
+      render();
+    },
+    makeGhost(p) {
+      const size = board.getBoundingClientRect().width / 8;
+      return { node: pieceIcon(p.code, 'sc-dragpiece'), w: size * 1.2 };
+    },
+    onMove(p, c) {
+      const t = squareAt(c.x, c.y);
+      if (t !== dragOver) { dragOver = t; render(); }
+    },
+    onDrop(p, c, ghost) {
+      const to = squareAt(c.x, c.y);
+      dragOver = -1;
+      if (to < 0 || to === p.from || !canPlay()) { render(); return false; }
+      const cands = cur.legal ? cur.legal.filter((m) => m.from === nameOfSq(p.from) && m.to === nameOfSq(to)) : null;
+      if (cands && !cands.length) { render(); return false; }
+      const [cx, cy] = squareCenter(to);
+      ghost.slideTo(cx, cy, null, 90);
+      parked = {
+        ghost, from: p.from, to, sig: cur.moves.length, round: cur.roundId,
+        timer: setTimeout(() => { releaseParked(true); }, 1500),
+      };
+      if (cands ? cands[0].promo : isPromotionMove(p.from, to)) openPromo(p.from, to, cands ? cands.map((m) => m.promo) : PROMO_ORDER);
+      else sendMove(p.from, to);
+      return true;
+    },
+    home(p) {
+      const [x, y] = squareCenter(p.from);
+      return { x, y };
+    },
+    onEnd() {
+      dragFrom = -1;
+      dragOver = -1;
+      if (cur) render();
+    },
+  });
 
   // ---------------------------------------------------------- Bedienung
   function sendMove(from, to, promoChar) {
@@ -327,12 +448,35 @@ export function mountView(root, ctx) {
       class: 'sc-promo-btn', type: 'button', 'aria-label': PROMO_LABEL[c],
       onclick: () => sendMove(promo.from, promo.to, c),
     }, pieceIcon(color === 'w' ? 'w' + c.toUpperCase() : 'b' + c, 'sc-promo-icon'), h('span', { text: PROMO_LABEL[c] })));
-    const cancel = h('button', { class: 'btn small', type: 'button', onclick: () => { promo = null; sel = -1; render(); } }, 'Abbrechen');
+    const cancel = h('button', { class: 'btn small', type: 'button', onclick: () => { promo = null; sel = -1; releaseParked(true); render(); } }, 'Abbrechen');
     promoBox.replaceChildren(h('div', { class: 'card sc-promo-card' },
       h('h3', { class: 'sc-promo-title', text: 'In welche Figur umwandeln?' }),
       h('div', { class: 'sc-promo-row' }, btns), cancel));
     promoBox.hidden = false;
     btns[0]?.focus?.();
+  }
+
+  /** Lässt gezogene Figuren gleiten und geschlagene ausblenden. */
+  function playSlides(plan, skipTo) {
+    for (const f of plan.fades) {
+      const [x, y] = layoutPos(f.at);
+      const g = svg('g', { class: 'sc-pc sc-fade', transform: 'translate(' + x + ' ' + y + ') scale(0.5)' }, pieceGroup(f.code));
+      pieceLayer.insertBefore(g, pieceLayer.firstChild);
+      const a = animate(g, [{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: 'ease-in' });
+      if (a) a.onfinish = () => g.remove(); else g.remove();
+    }
+    for (const sl of plan.slides) {
+      if (sl.to === skipTo) continue;
+      const el = pieceEls[sl.to];
+      if (!el) continue;
+      pieceLayer.append(el); // die gleitende Figur liegt oben
+      const [fx, fy] = layoutPos(sl.from);
+      const [tx, ty] = layoutPos(sl.to);
+      animate(el, [
+        { transform: 'translate(' + fx + 'px, ' + fy + 'px) scale(0.5)' },
+        { transform: 'translate(' + tx + 'px, ' + ty + 'px) scale(0.5)' },
+      ], { duration: 230 });
+    }
   }
 
   function render() {
@@ -351,7 +495,16 @@ export function mountView(root, ctx) {
       last = u ? { from: u.slice(0, 2), to: u.slice(2, 4) } : null;
       check = rp.inCheck() ? sqName(rp.king[rp.turn]) : null;
     }
+    // Geisterfigur ablegen, sobald das Ergebnis des Zuges da ist (die echte Figur steht dann schon auf dem Zielfeld)
+    const skipTo = parked ? parked.to : -1;
+    if (parked && (v.moves.length !== parked.sig || v.roundId !== parked.round || v.outcome)) releaseParked(false);
+    const plan = shown && shown.round === round && shown.flipped === flipped ? diffBoards(shown.board, boardNow) : null;
     for (let i = 0; i < 64; i++) setPiece(i, boardNow[i]);
+    shown = { round, flipped, board: boardNow.slice() };
+    if (plan) playSlides(plan, skipTo);
+    for (let i = 0; i < 64; i++) {
+      if (pieceEls[i]) pieceEls[i].setAttribute('class', 'sc-pc' + (i === dragFrom || (parked && i === parked.from) ? ' dragging' : ''));
+    }
 
     const play = canPlay();
     if (sel >= 0 && (!play || !isMine(v.board[sel]))) sel = -1;
@@ -365,7 +518,7 @@ export function mountView(root, ctx) {
       const isDest = dests.has(n);
       sq[i].setAttribute('class', 'sc-sq ' + sq[i].getAttribute('data-shade')
         + (i === sel ? ' sel' : '') + (lastSet.has(n) ? ' last' : '') + (n === check ? ' check' : '')
-        + (isDest ? ' dest' : '') + (play && isMine(piece) ? ' own' : ''));
+        + (isDest ? ' dest' : '') + (play && isMine(piece) ? ' own' : '') + (isDest && i === dragOver ? ' dragover' : ''));
       hints[i].g.setAttribute('class', 'sc-hint' + (isDest ? (piece ? ' cap' : ' dot') : ''));
       let label = n + ', ' + (piece ? pieceLabel(piece) : 'leer');
       if (i === sel) label += ', ausgewählt';
@@ -377,6 +530,7 @@ export function mountView(root, ctx) {
       sq[i].setAttribute('tabindex', i === cursor ? '0' : '-1');
     }
 
+    board.setAttribute('class', 'sc-board' + (play ? ' sc-live' : ''));
     const bottomColor = flipped ? 'b' : 'w';
     paintBar(bottom, bottomColor, v);
     paintBar(top, bottomColor === 'w' ? 'b' : 'w', v);
@@ -431,6 +585,7 @@ export function mountView(root, ctx) {
     if (v.roundId !== round) {
       round = v.roundId;
       sel = -1; promo = null; browse = null; flipManual = false; confirmResign = false; movesKey = ''; replay = null;
+      shown = null; dragFrom = -1; dragOver = -1; releaseParked(false);
       const own = v.you >= 0 ? v.board.indexOf(v.you === v.white ? 'wK' : 'bk') : -1;
       cursor = own >= 0 ? own : 36;
     } else if (browse !== null && browse >= v.moves.length) {
@@ -443,6 +598,6 @@ export function mountView(root, ctx) {
 
   return {
     update,
-    destroy() { clearInterval(iv); root.replaceChildren(); },
+    destroy() { clearInterval(iv); drag.detach(); releaseParked(false); root.replaceChildren(); },
   };
 }
