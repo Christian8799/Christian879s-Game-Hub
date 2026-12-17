@@ -1,0 +1,25 @@
+Categories:
+  - Games
+License: MIT
+AuthorName: Christian8799
+WebSite: https://github.com/Christian8799/Christian879s-Game-Hub
+SourceCode: https://github.com/Christian8799/Christian879s-Game-Hub
+IssueTracker: https://github.com/Christian8799/Christian879s-Game-Hub/issues
+
+AutoName: Game Hub
+
+RepoType: git
+Repo: https://github.com/Christian8799/Christian879s-Game-Hub.git
+
+Builds:
+  - versionName: 0.2.0
+    versionCode: 2
+    commit: v0.2.0
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+CurrentVersion: 0.2.0
+CurrentVersionCode: 2

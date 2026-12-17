@@ -1,0 +1,3 @@
+Seven games: Tic Tac Toe, Dots and Boxes, Nine Men's Morris, Battleship, Chess, Imposter and Stadt Land Fluss.
+New: drag and drop with slide animation (Chess, Morris, Battleship).
+Better bots, more host options.

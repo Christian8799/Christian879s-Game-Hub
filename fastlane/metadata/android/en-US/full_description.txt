@@ -1,0 +1,21 @@
+Game Hub turns your phone into a game server: the app starts a small website that your friends open in their browser via your phone's Wi-Fi hotspot – no internet needed. Everybody plays on their own device (phone, tablet, PC).
+
+Included games:
+• Tic Tac Toe (with many variants)
+• Dots and Boxes
+• Nine Men's Morris
+• Battleship
+• Chess
+• Imposter (word variant)
+• Stadt Land Fluss (a categories word game)
+
+Every game can be played against other people or against bots in three levels. Whoever opens the lobby is the host and configures each game with many options (board, rules, time limits, bot strength). Players join with a four-letter code, dropped connections are handled, and you can play several rounds with a win counter. The interface is in German.
+
+How it works:
+1. Turn on the hotspot on your phone.
+2. Open Game Hub and start the server.
+3. Players connect to the hotspot and scan the QR code or type the shown address.
+
+Privacy: no ads, no trackers, no accounts. The app needs no internet access; the server is reachable only in the local network. The "Internet" permission is only used for this local server.
+
+The source code is free (MIT license).

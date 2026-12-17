@@ -1,0 +1,3 @@
+Sieben Spiele: Tic Tac Toe, Käsekästchen, Mühle, Schiffe versenken, Schach, Imposter und Stadt Land Fluss.
+Neu: Figuren per Ziehen und Ablegen bewegen, mit Gleit-Animation (Schach, Mühle, Schiffe).
+Bessere Bots, mehr Optionen für den Host.

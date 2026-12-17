@@ -11,14 +11,26 @@ android {
         applicationId = "de.gamehub.lan"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
         }
+    }
+
+    // F-Droid: keine zusätzlichen, verschlüsselten Abhängigkeits-Metadaten in die APK schreiben
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    // Der Release-Build soll nicht an Lint-Hinweisen scheitern (F-Droid baut mit assembleRelease)
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     compileOptions {

@@ -1,4 +1,4 @@
-# Game Hub (Etappe 1)
+# Game Hub
 
 Eine Android-App, die auf dem Handy einen kleinen Webserver startet. Mitspieler verbinden sich mit dem
 **Hotspot** des Handys, öffnen die Adresse im Browser und spielen zusammen – **ganz ohne Internet**.
@@ -11,10 +11,17 @@ Gegen andere Menschen oder gegen Bots, mit vielen Einstellungsmöglichkeiten fü
 | Tic Tac Toe (Feldgröße 3–12, bis 4 Spieler, Schwerkraft, Misère, begrenzte Steine, Zugzeit, Bots in 3 Stufen) | fertig |
 | Käsekästchen (Feld 2–10 × 2–10, bis 4 Spieler, Extrazug an/aus, vorgegebene Striche, Zugzeit, Bots in 3 Stufen) | fertig |
 | Mühle (3–11 Steine, optional Diagonalen, Springen, Schutz für Mühlen, Remis-Regeln, Zugzeit, Bots in 3 Stufen) | fertig |
-| Schiffe versenken, Schach, Imposter, Stadt Land Fluss | folgen in den nächsten Etappen |
+| Schiffe versenken (2–4 Spieler, Flotten, Salven, Platzieren per Ziehen, Bots in 3 Stufen) | fertig |
+| Schach (volle Regeln, Uhr, Vorgabe, Ziehen per Maus/Finger, Bots in 3 Stufen) | fertig |
+| Imposter (Wort-Variante, 3–10 Spieler, viele Optionen, Bots in 3 Stufen) | fertig |
+| Stadt Land Fluss (2–10 Spieler, eigene Kategorien, Prüfung durch Mitspieler, Bots in 3 Stufen) | fertig |
 
 Fertig sind außerdem: Server + App, Lobbys mit Code und Lobbyliste, Mensch/Bot-Mischung, Zuschauer,
 automatisches Wiederverbinden, Revanche, Siegzähler.
+
+## Bei F-Droid
+
+Das Projekt ist als freie Software (MIT) für F-Droid vorbereitet, siehe [FDROID.md](FDROID.md).
 
 ## Die APK bauen (GitHub erledigt das für dich)
 

@@ -1,0 +1,21 @@
+Game Hub verwandelt dein Handy in einen Spieleserver: Die App startet eine kleine Website, die deine Mitspieler über den WLAN-Hotspot deines Handys im Browser öffnen – ganz ohne Internet. Jeder spielt mit seinem eigenen Gerät (Handy, Tablet, PC).
+
+Enthaltene Spiele:
+• Tic Tac Toe (mit vielen Varianten)
+• Käsekästchen
+• Mühle
+• Schiffe versenken
+• Schach
+• Imposter (Wort-Variante)
+• Stadt Land Fluss
+
+Alle Spiele laufen gegen andere Menschen oder gegen Bots in drei Stufen. Wer die Lobby öffnet, ist der Host und stellt jedes Spiel mit vielen Optionen frei ein (Spielfeld, Regeln, Zeitlimits, Bot-Stärke). Mitspieler treten mit einem vierstelligen Code bei, Verbindungsabbrüche werden abgefangen, und gespielt wird auch über mehrere Runden mit Siegzähler.
+
+So geht es:
+1. Hotspot am Handy einschalten.
+2. Game Hub öffnen und den Server starten.
+3. Mitspieler verbinden sich mit dem Hotspot und scannen den QR-Code oder tippen die angezeigte Adresse ein.
+
+Datenschutz: Keine Werbung, keine Tracker, keine Konten. Die App braucht keinen Internetzugang, der Server ist nur im lokalen Netz erreichbar. Die Berechtigung „Internet“ wird nur für diesen lokalen Server benötigt.
+
+Der Quelltext ist frei (MIT-Lizenz).
