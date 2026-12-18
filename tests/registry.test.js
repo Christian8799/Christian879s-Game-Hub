@@ -22,5 +22,5 @@ test('Spiele-Registry: jedes fertige Spiel erfüllt die Schnittstelle', () => {
     assert.ok(g.id && g.name && g.icon);
     assert.equal(getGame(g.id), undefined, 'Platzhalter sind nicht spielbar');
   }
-  assert.equal(GAMES.length + SOON.length, 7);
+  assert.equal(GAMES.length + SOON.length, 8);
 });

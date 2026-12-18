@@ -1,0 +1,148 @@
+/* Halbmond-Duell. Alle Klassen beginnen mit hm-. Die Farben des Bretts kommen aus der Monatspalette
+   (--hm-sky, --hm-sky2, --hm-accent, --hm-glow), die der Spieler aus der App (--p0, --p1). */
+
+.hm-root {
+  --hm-sky: #1b2d4f;
+  --hm-sky2: #2c4a7a;
+  --hm-accent: #8fd3ff;
+  --hm-glow: #eaf6ff;
+  --hm-night: #10162b;
+  --hm-moon-dark: #2a3354;
+  max-width: 560px;
+  margin: 0 auto;
+}
+.hm-root [hidden] { display: none !important; }
+
+.hm-info { text-align: center; margin: 0 0 8px; font-weight: 600; color: var(--paper); overflow-wrap: anywhere; }
+.hm-last { min-height: 1.4em; text-align: center; margin: 0 0 8px; color: var(--paper); font-size: .95rem; }
+.hm-banner {
+  margin: 0 auto 10px; max-width: 460px; text-align: center; font-weight: 700;
+  background: var(--card); color: var(--ink); border: 3px solid var(--ink); border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink); padding: 8px 12px; animation: hm-banner .35s ease-out;
+}
+
+/* ---------------------------------------------------------------- Brett */
+.hm-boardwrap {
+  background: linear-gradient(160deg, var(--hm-sky), var(--hm-sky2));
+  border: 3px solid var(--ink); border-radius: 18px; box-shadow: var(--shadow, 0 5px 0 var(--ink));
+  padding: 6px; margin: 8px auto;
+}
+.hm-board { display: block; margin: 0 auto; width: 100%; height: auto; max-height: 78vh; touch-action: manipulation; user-select: none; }
+
+.hm-link { stroke: var(--hm-accent); stroke-width: 3; stroke-linecap: round; opacity: .45; }
+.hm-link.on { stroke: var(--paper); stroke-width: 5; opacity: 1; }
+
+.hm-slot { outline: none; }
+.hm-hit { fill: transparent; }
+.hm-empty { fill: rgba(255, 255, 255, .07); stroke: var(--hm-accent); stroke-width: 2; stroke-dasharray: 5 4; opacity: .75; }
+.hm-slot.full .hm-empty { display: none; }
+.hm-ring { fill: none; stroke: transparent; stroke-width: 3; pointer-events: none; }
+
+.hm-slot.open, .hm-slot.tgt { cursor: pointer; }
+.hm-slot.open .hm-empty { stroke: var(--paper); stroke-dasharray: none; stroke-width: 3; fill: rgba(255, 255, 255, .2); animation: hm-pulse 1s ease-in-out infinite alternate; }
+.hm-slot.sel .hm-empty { stroke: var(--p2); stroke-width: 4; fill: rgba(242, 169, 0, .35); animation: none; }
+.hm-slot.sel .hm-ring { stroke: var(--p2); stroke-width: 4; }
+.hm-slot.locked .hm-empty { stroke: #ffd36b; }
+.hm-slot.last .hm-ring { stroke: var(--paper); stroke-width: 2; }
+
+/* Vorschau: gestrichelt = Phasenpaar, gepunktet = Vollmondpaar, durchgezogen = Zyklus, doppelt dick = übernommen */
+.hm-slot.pv-pair .hm-ring { stroke: #7be0ff; stroke-width: 4; stroke-dasharray: 7 3; }
+.hm-slot.pv-full .hm-ring { stroke: #ffd36b; stroke-width: 4; stroke-dasharray: 2 4; stroke-linecap: round; }
+.hm-slot.pv-cyc .hm-ring { stroke: #9cff8f; stroke-width: 4; }
+.hm-slot.pv-take .hm-ring { stroke: #ff9fb0; stroke-width: 6; }
+
+.hm-slot.tgt .hm-ring { stroke: var(--paper); stroke-width: 3; stroke-dasharray: 6 4; animation: hm-pulse 1s ease-in-out infinite alternate; }
+.hm-slot.tgt-on .hm-ring { stroke: var(--p2); stroke-width: 6; stroke-dasharray: none; animation: none; }
+
+.hm-slot.fresh .hm-card { animation: hm-take .7s ease-out; transform-box: fill-box; transform-origin: center; }
+.hm-slot.last .hm-card { animation: hm-drop .35s ease-out; transform-box: fill-box; transform-origin: center; }
+.hm-slot:focus-visible .hm-ring { stroke: var(--paper); stroke-width: 4; stroke-dasharray: none; }
+
+/* ---------------------------------------------------------------- Karten */
+.hm-face { fill: var(--hm-night); stroke: #8a90a8; stroke-width: 3; }
+.hm-card.s0 .hm-face { stroke: var(--p0); stroke-width: 4; }
+.hm-card.s1 .hm-face { stroke: var(--p1); stroke-width: 4; }
+.hm-dark { fill: var(--hm-moon-dark); }
+.hm-lit { fill: var(--hm-glow); }
+.hm-rim { fill: none; stroke: var(--hm-accent); stroke-width: 1; opacity: .8; }
+.hm-card.neutral .hm-face { fill: #2d3142; }
+.hm-card.neutral .hm-dark { fill: #454a5e; }
+.hm-card.neutral .hm-lit { fill: #d6d9e4; }
+.hm-card.neutral .hm-rim { stroke: #aab0c6; }
+.hm-markbg { fill: var(--paper); }
+.hm-mark { fill: none; stroke: var(--c); stroke-width: 3.4; stroke-linecap: round; }
+.hm-shield { fill: #9fe3d1; stroke: var(--ink); stroke-width: 1.5; }
+.hm-lock rect { fill: #ffd36b; stroke: var(--ink); stroke-width: 1.5; }
+.hm-lock path { stroke: var(--ink); stroke-width: 2; }
+.hm-backface { fill: #26307a; stroke: #8a90e0; stroke-width: 3; }
+.hm-backmoon { fill: #c9d1ff; }
+.hm-cardsvg { display: block; width: 100%; height: auto; }
+
+.hm-pop { font: 700 22px var(--font, system-ui, sans-serif); fill: #fff; stroke: var(--ink); stroke-width: 4px; paint-order: stroke; animation: hm-up 1.6s ease-out forwards; }
+.hm-pop.s0 { fill: #ffc2c7; }
+.hm-pop.s1 { fill: #bcd6ff; }
+
+/* ---------------------------------------------------------------- Hände */
+.hm-hands { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; margin: 10px 0; color: var(--paper); }
+.hm-handlabel { flex-basis: 100%; text-align: center; font-weight: 600; font-size: .9rem; }
+.hm-minicard { display: inline-block; width: 30px; }
+.hm-deck { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; margin-left: 8px; }
+.hm-handcard {
+  width: clamp(68px, 23vw, 92px); background: none; border: 0; padding: 4px 0 0; color: var(--paper);
+  text-align: center; cursor: pointer; touch-action: manipulation; transition: transform .12s;
+}
+.hm-handcard:disabled { cursor: default; opacity: .75; }
+.hm-handcard.sel { transform: translateY(-10px); }
+.hm-handcard.sel .hm-face { stroke: var(--p2); stroke-width: 6; }
+.hm-cap { display: block; font-size: .72rem; line-height: 1.15; margin-top: 3px; }
+
+.hm-effects, .hm-oppwild { text-align: center; font-size: .85rem; color: #d7dbff; margin: 4px 0; }
+.hm-hint { text-align: center; min-height: 1.2em; margin: 4px 0; font-size: .9rem; color: var(--paper); }
+
+.hm-preview { background: var(--card); color: var(--ink); border: 3px solid var(--ink); border-radius: 12px; padding: 8px 14px; margin: 8px 0; }
+.hm-preview ul { margin: 4px 0 0; padding-left: 20px; }
+.hm-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 8px 0; }
+.hm-phasepick { display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; align-items: center; margin: 6px 0; color: var(--paper); }
+.hm-phasebtn { width: 44px; height: 52px; padding: 2px; background: var(--hm-night); border: 3px solid transparent; border-radius: 8px; cursor: pointer; }
+.hm-phasebtn.on { border-color: var(--p2); }
+
+/* ---------------------------------------------------------------- Wildcards */
+.hm-wildbar, .hm-draftlist { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 10px 0; }
+.hm-wild {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; min-height: 44px; cursor: pointer;
+  background: var(--card); color: var(--ink); border: 3px solid var(--ink); border-radius: 12px;
+  box-shadow: 0 3px 0 var(--ink); padding: 8px 10px; font: inherit;
+}
+.hm-wild:disabled { opacity: .55; cursor: default; box-shadow: none; }
+.hm-wild.on { background: #fff1b8; border-color: var(--p2); }
+.hm-wild.used .hm-wname { text-decoration: line-through; }
+.hm-wname { font-weight: 700; }
+.hm-wsky { font-size: .72rem; color: var(--ink-soft, #55597a); }
+.hm-wdesc { font-size: .82rem; }
+.hm-wstate { font-size: .75rem; font-weight: 700; color: var(--p0); }
+.hm-boxtitle { font-weight: 700; margin: 0 0 6px; }
+.hm-wtext { margin: 0 0 6px; font-size: .9rem; }
+.hm-weffect { margin: 0 0 6px; font-weight: 600; }
+.hm-dirs { display: flex; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+.hm-dlg.card, .hm-steal.card, .hm-targetbox.card, .hm-draft.card, .hm-over.card { margin: 10px 0; }
+.hm-steal .hm-hands { color: var(--ink); }
+
+/* ---------------------------------------------------------------- Brettende */
+.hm-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.hm-table th, .hm-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid rgba(0, 0, 0, .15); }
+.hm-table tr.last { background: rgba(242, 169, 0, .18); }
+.hm-table td.win { font-weight: 700; }
+.hm-nextinfo { margin: 8px 0 0; font-size: .9rem; }
+.hm-over .btn { margin-top: 8px; }
+
+@keyframes hm-pulse { from { opacity: .55; } to { opacity: 1; } }
+@keyframes hm-drop { from { transform: scale(1.35); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes hm-take { 0% { transform: scale(.45) rotate(-10deg); opacity: .2; } 60% { transform: scale(1.12); } 100% { transform: none; opacity: 1; } }
+@keyframes hm-up { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-30px); opacity: 0; } }
+@keyframes hm-banner { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hm-slot.open .hm-empty, .hm-slot.tgt .hm-ring, .hm-slot.fresh .hm-card, .hm-slot.last .hm-card, .hm-banner { animation: none; }
+  .hm-pop { animation-duration: .01s; }
+  .hm-handcard { transition: none; }
+}
